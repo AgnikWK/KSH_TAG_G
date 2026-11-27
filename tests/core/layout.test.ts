@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DOT_MM } from '@/core/tags/barcode/code128';
-import { validateRow } from '@/core/tags/csv/validate';
+import { CODE128_VALIDATION, validateRow } from '@/core/tags/csv/validate';
 import {
+  CODE128_STANDARD_GEOMETRY,
   PT_MM,
   fitFontSize,
   formatMrp,
@@ -16,17 +17,23 @@ import type { RawRow, TagData } from '@/core/tags/types';
 import { measure, metrics } from '../helpers/fixtures';
 
 const tagOf = (over: Partial<RawRow>): TagData =>
-  validateRow({
-    line: 2,
-    scanIdentifier: '15-M-PNT-MKI-26-Q20-HYS-11',
-    productName: "Men's Casual Pants",
-    color: '',
-    size: '',
-    mrp: '1190',
-    ourPrice: '595',
-    copies: '1',
-    ...over,
-  }).tag!;
+  validateRow(
+    {
+      line: 2,
+      scanIdentifier: '15-M-PNT-MKI-26-Q20-HYS-11',
+      productName: "Men's Casual Pants",
+      color: '',
+      size: '',
+      mrp: '1190',
+      ourPrice: '595',
+      copies: '1',
+      ...over,
+    },
+    undefined,
+    CODE128_VALIDATION,
+  ).tag!;
+// These tests pin the old docs/03 Code 128 tag (no longer printed: every label is a QR tag now).
+const layoutCode128 = (tag: TagData) => layoutTag(tag, metrics, CODE128_STANDARD_GEOMETRY);
 
 const NEW = tagOf({});
 const OLD = tagOf({
@@ -50,7 +57,7 @@ describe('formatting', () => {
 });
 
 describe('new (KSH Surplus) layout', () => {
-  const { ops, warnings } = layoutTag(NEW, metrics);
+  const { ops, warnings } = layoutCode128(NEW);
 
   it('places every element as in docs/03', () => {
     expect(warnings).toEqual([]);
@@ -97,7 +104,7 @@ describe('new (KSH Surplus) layout', () => {
 });
 
 describe('old (Wishkaro) layout', () => {
-  const { ops, warnings } = layoutTag(OLD, metrics);
+  const { ops, warnings } = layoutCode128(OLD);
 
   it('uses the old positions and footer', () => {
     expect(warnings).toEqual([]);
@@ -131,7 +138,7 @@ describe('product name shrink', () => {
   });
 
   it('stops at 6 pt and warns when still too wide', () => {
-    const { ops, warnings } = layoutTag(tagOf({ productName: 'W'.repeat(80) }), metrics);
+    const { ops, warnings } = layoutCode128(tagOf({ productName: 'W'.repeat(80) }));
     expect(texts(ops).find((o) => o.text.startsWith('Product : '))!.size).toBe(6);
     expect(warnings).toContain('Product name is wider than the tag even at 6 pt');
   });

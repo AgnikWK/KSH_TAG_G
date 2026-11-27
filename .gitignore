@@ -4,3 +4,7 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 .env*
+
+# Generated Prisma client (npm run db:generate; runs on install and build)
+src/generated/
+!.env.example

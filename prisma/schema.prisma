@@ -1,0 +1,69 @@
+// Typed client for the `ksh` schema. The tables are created by supabase/migrations/*_ksh_init.sql
+// (not by Prisma). Keep this file in step with that SQL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["ksh"]
+}
+
+model User {
+  id             BigInt     @id @default(autoincrement())
+  username       String     @unique
+  displayName    String     @default("") @map("display_name")
+  pinHash        String     @map("pin_hash")
+  role           String     @default("staff")
+  disabled       Boolean    @default(false)
+  failedAttempts Int        @default(0) @map("failed_attempts")
+  lockedUntil    DateTime?  @map("locked_until") @db.Timestamptz(6)
+  sessionVersion Int        @default(1) @map("session_version")
+  lastLoginAt    DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  printJobs      PrintJob[]
+
+  @@map("users")
+  @@schema("ksh")
+}
+
+model PrintJob {
+  id         BigInt         @id @default(autoincrement())
+  userId     BigInt         @map("user_id")
+  kind       String
+  label      Json
+  itemCount  Int            @map("item_count")
+  labelCount Int            @map("label_count")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User           @relation(fields: [userId], references: [id])
+  items      PrintJobItem[]
+
+  @@index([userId])
+  @@index([createdAt(sort: Desc)])
+  @@map("print_jobs")
+  @@schema("ksh")
+}
+
+model PrintJobItem {
+  id             BigInt   @id @default(autoincrement())
+  jobId          BigInt   @map("job_id")
+  position       Int
+  scanIdentifier String   @map("scan_identifier")
+  productName    String   @map("product_name")
+  color          String   @default("")
+  size           String   @default("")
+  mrp            Decimal  @db.Decimal(10, 2)
+  ourPrice       Decimal  @map("our_price") @db.Decimal(10, 2)
+  quantity       Int
+  family         String
+  variantIds     String[] @default([]) @map("variant_ids")
+  job            PrintJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, position])
+  @@index([scanIdentifier])
+  @@map("print_job_items")
+  @@schema("ksh")
+}

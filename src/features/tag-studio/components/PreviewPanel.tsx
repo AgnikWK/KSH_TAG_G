@@ -100,7 +100,7 @@ export function PreviewPanel({ row, ops, warnings, position, fontsReady, geometr
 
         {row && (
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-slate-500">Barcode</dt>
+            <dt className="text-slate-500">Code</dt>
             <dd className="truncate font-mono text-slate-800">{row.raw.scanIdentifier || '—'}</dd>
             {row.tag && (
               <>
@@ -108,7 +108,7 @@ export function PreviewPanel({ row, ops, warnings, position, fontsReady, geometr
                 <dd className="text-slate-800">
                   {row.tag.layout === 'old' ? 'Old Wishkaro style (colour + size)' : 'New KSH Surplus'}
                 </dd>
-                <dt className="text-slate-500">{geometry.symbology === 'qr' ? 'Code' : 'Bars'}</dt>
+                <dt className="text-slate-500">{geometry.symbology === 'qr' ? 'QR' : 'Bars'}</dt>
                 <dd className="text-slate-800">{barcodeInfo(row, geometry)}</dd>
               </>
             )}

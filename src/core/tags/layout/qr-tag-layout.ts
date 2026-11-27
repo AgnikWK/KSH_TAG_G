@@ -1,6 +1,7 @@
 /**
- * The small QR tag ("Classic", chosen from docs/TEST_CODE/QR_Design_1_Classic.pdf) for labels
- * with a short side under 40 mm, e.g. 51 × 32 mm. Same design for old and new SKUs.
+ * The QR tag ("Classic", chosen from docs/TEST_CODE/QR_Design_1_Classic.pdf), printed on every label.
+ * Designed for 51 × 32 mm; bigger labels draw the same design scaled by `geometry.qrScale`
+ * (fonts, gaps and the QR; the QR squares stay whole printer dots). Same design for old and new SKUs.
  *
  *   KIDS SURPLUS HUB            (bold, letter-spaced)
  *   ───────────────────────     (thin rule)
@@ -39,12 +40,13 @@ export function mfdText(date: Date): string {
   return `Mfd: ${MONTHS[date.getMonth()]}-${String(date.getFullYear()).slice(-2)}`;
 }
 
-const EDGE = 2.2; // margin to the label edge (mm)
+// Sizes on the 51 × 32 design (scale 1).
+const EDGE_MM = 2.2; // margin to the label edge (mm)
 const ASC = 0.76; // DejaVu cap/digit height (em)
 const DESC = 0.24; // DejaVu descender (em)
-const STORE_TRACK = 0.6; // letter spacing of the store name (pt)
-const FOOTER_PT = 4.2; // legal footer size (pt)
-const FOOTER_MIN_PT = 3.4;
+const STORE_TRACK_PT = 0.6; // letter spacing of the store name (pt)
+const FOOTER_BASE_PT = 4.2; // legal footer size (pt)
+const FOOTER_BASE_MIN_PT = 3.4;
 
 interface Line {
   size: number;
@@ -57,6 +59,12 @@ interface Line {
 export function layoutQrTag(tag: TagData, metrics: FontMetrics, g: TagGeometry, date: Date = new Date()): TagLayout {
   const { w: W, h: H } = g;
   const portrait = W < H;
+  // Scale of the 51 × 32 design (1 on small labels). Every size (pt) and gap (mm) below is × k.
+  const k = g.qrScale ?? 1;
+  const EDGE = EDGE_MM * k;
+  const STORE_TRACK = STORE_TRACK_PT * k;
+  const FOOTER_PT = FOOTER_BASE_PT * k;
+  const FOOTER_MIN_PT = FOOTER_BASE_MIN_PT * k;
   const ops: DrawOp[] = [];
   const warnings: string[] = [];
   const missing = missingCharsWarning(tag, metrics);
@@ -106,60 +114,60 @@ export function layoutQrTag(tag: TagData, metrics: FontMetrics, g: TagGeometry, 
   const alignX = (w: number) => (portrait ? (W - w) / 2 : EDGE);
 
   // ---- Store name + rule ------------------------------------------------------------------
-  const storeSize = fit(STORE_NAME, 'B', 5.2, textW, 4, STORE_TRACK);
+  const storeSize = fit(STORE_NAME, 'B', 5.2 * k, textW, 4 * k, STORE_TRACK);
   const storeBase = H - EDGE - cap(storeSize);
   put(STORE_NAME, 'B', storeSize, alignX(width(STORE_NAME, 'B', storeSize, STORE_TRACK)), storeBase, STORE_TRACK);
-  const ruleY = storeBase - 1.1;
-  ops.push({ kind: 'line', x1: EDGE, y1: ruleY, x2: W - EDGE, y2: ruleY, widthPt: 0.5 });
+  const ruleY = storeBase - 1.1 * k;
+  ops.push({ kind: 'line', x1: EDGE, y1: ruleY, x2: W - EDGE, y2: ruleY, widthPt: 0.5 * k });
 
   // ---- Product name (one line on landscape tags, up to two on portrait tags) ---------------
   let nameBottom: number;
   if (portrait) {
-    const name = wrap2(tag.productName, 'B', 7, textW, 5);
-    let y = ruleY - 1.2;
+    const name = wrap2(tag.productName, 'B', 7 * k, textW, 5 * k);
+    let y = ruleY - 1.2 * k;
     for (const l of name.lines) {
       const base = y - cap(name.size);
       put(l, 'B', name.size, alignX(width(l, 'B', name.size)), base);
-      y = base - desc(name.size) - 0.35;
+      y = base - desc(name.size) - 0.35 * k;
     }
-    nameBottom = y + 0.35;
-    if (name.lines.some((l) => l.endsWith('…'))) warnings.push('Product name shortened to fit the small tag');
+    nameBottom = y + 0.35 * k;
+    if (name.lines.some((l) => l.endsWith('…'))) warnings.push('Product name shortened to fit the tag');
   } else {
-    const size = fit(tag.productName, 'B', 7, textW, 5);
+    const size = fit(tag.productName, 'B', 7 * k, textW, 5 * k);
     const name = clip(tag.productName, 'B', size, textW);
-    const base = ruleY - 1.2 - cap(size);
+    const base = ruleY - 1.2 * k - cap(size);
     put(name, 'B', size, EDGE, base);
     nameBottom = base - desc(size);
-    if (name !== tag.productName) warnings.push('Product name shortened to fit the small tag');
+    if (name !== tag.productName) warnings.push('Product name shortened to fit the tag');
   }
 
   // ---- Legal footer along the bottom (one line; two lines on narrow portrait tags) ---------
   const footerOne = `${QR_TAG_MFG}  |  ${QR_TAG_ORIGIN}`;
   const footerLines = width(footerOne, 'R', FOOTER_MIN_PT) <= textW + 1e-9 ? [footerOne] : [QR_TAG_MFG, QR_TAG_ORIGIN];
   const footerSize = Math.min(...footerLines.map((l) => fit(l, 'R', FOOTER_PT, textW, FOOTER_MIN_PT)));
-  let footerTop = EDGE - 0.6;
+  let footerTop = EDGE - 0.6 * k;
   for (const l of [...footerLines].reverse()) {
     const base = footerTop + desc(footerSize);
     put(l, 'R', footerSize, (W - width(l, 'R', footerSize)) / 2, base);
-    footerTop = base + cap(footerSize) + 0.4;
+    footerTop = base + cap(footerSize) + 0.4 * k;
   }
-  footerTop -= 0.4;
+  footerTop -= 0.4 * k;
 
   // ---- Code above the footer ----------------------------------------------------------------
-  const codeSize = fit(tag.scanIdentifier, 'B', 6, textW, 4.5);
-  const codeBase = footerTop + 1.0 + desc(codeSize);
+  const codeSize = fit(tag.scanIdentifier, 'B', 6 * k, textW, 4.5 * k);
+  const codeBase = footerTop + 1.0 * k + desc(codeSize);
   const codeW = put(tag.scanIdentifier, 'B', codeSize, (W - width(tag.scanIdentifier, 'B', codeSize)) / 2, codeBase);
   if (codeW > textW + 1e-6) warnings.push('The code text is wider than the tag');
 
   // ---- QR + prices in the band between the name and the code --------------------------------
-  const top = nameBottom - 1.0;
-  const bottom = codeBase + cap(codeSize) + 1.0;
+  const top = nameBottom - 1.0 * k;
+  const bottom = codeBase + cap(codeSize) + 1.0 * k;
   const qr = qrOp(tag.scanIdentifier, tag.barcodeDots, 0, 0); // positioned below
   const q = qr.size;
   const quiet = QR_QUIET_MODULES * qr.module;
-  const colGap = Math.max(2.6, quiet + 0.3);
+  const colGap = Math.max(2.6 * k, quiet + 0.3 * k);
 
-  const colW = portrait ? textW : W - EDGE - (EDGE + 0.3 + q + colGap);
+  const colW = portrait ? textW : W - EDGE - (EDGE + 0.3 * k + q + colGap);
   const old = tag.layout === 'old';
   const sizeText = `Size: ${tag.size}`;
   const priceText = `MRP ${formatMrp(tag.mrp)}`;
@@ -169,38 +177,38 @@ export function layoutQrTag(tag: TagData, metrics: FontMetrics, g: TagGeometry, 
   // Old SKUs add a Size line: the big price and the gaps are a little smaller so the band keeps air.
   const withSize = old && tag.size !== '';
   // (Upright tags stack the QR above the text, so they are a touch tighter still.)
-  const bigPt = withSize ? (portrait ? 11 : 12) : 14;
-  const gap = withSize ? (portrait ? 0.45 : 0.6) : 1;
+  const bigPt = (withSize ? (portrait ? 11 : 12) : 14) * k;
+  const gap = (withSize ? (portrait ? 0.45 : 0.6) : 1) * k;
   const lines: Line[] = [];
   if (withSize) {
-    const s = fit(sizeText, 'B', 5.6, colW, 4.5);
+    const s = fit(sizeText, 'B', 5.6 * k, colW, 4.5 * k);
     lines.push({ size: s, after: gap, width: width(sizeText, 'B', s), draw: (x, b) => put(sizeText, 'B', s, x, b) });
   }
   {
-    const s = fit(priceText, 'R', 5.5, colW, 4.5);
+    const s = fit(priceText, 'R', 5.5 * k, colW, 4.5 * k);
     lines.push({
       size: s,
-      after: 0.45,
+      after: 0.45 * k,
       width: width(priceText, 'R', s),
       draw: (x, b) => {
         // MRP struck through; the big price below is what the customer pays.
         const w = put(priceText, 'R', s, x, b);
         const ly = b + cap(s) * 0.42;
-        ops.push({ kind: 'line', x1: x - 0.2, y1: ly, x2: x + w + 0.2, y2: ly, widthPt: Math.max(0.45, s * 0.09) });
+        ops.push({ kind: 'line', x1: x - 0.2 * k, y1: ly, x2: x + w + 0.2 * k, y2: ly, widthPt: Math.max(0.45 * k, s * 0.09) });
       },
     });
   }
   {
-    const s = fit(taxText, 'R', 4.2, colW, 3.6);
+    const s = fit(taxText, 'R', 4.2 * k, colW, 3.6 * k);
     lines.push({ size: s, after: gap, width: width(taxText, 'R', s), draw: (x, b) => put(taxText, 'R', s, x, b) });
   }
   {
-    const s = fit(ourText, 'B', bigPt, colW, 9);
+    const s = fit(ourText, 'B', bigPt, colW, 9 * k);
     lines.push({ size: s, after: gap * 0.8, width: width(ourText, 'B', s), draw: (x, b) => put(ourText, 'B', s, x, b) });
   }
   {
     // Mfd takes the place "You save" had: small, regular weight.
-    const s = fit(mfd, 'R', 4.6, colW, 3.6);
+    const s = fit(mfd, 'R', 4.6 * k, colW, 3.6 * k);
     lines.push({ size: s, width: width(mfd, 'R', s), draw: (x, b) => put(mfd, 'R', s, x, b) });
   }
   const blockH = lines.reduce((h, l, i) => h + cap(l.size) + desc(l.size) + (i < lines.length - 1 ? (l.after ?? 0) : 0), 0);
@@ -215,18 +223,18 @@ export function layoutQrTag(tag: TagData, metrics: FontMetrics, g: TagGeometry, 
 
   const band = top - bottom;
   if (portrait) {
-    const gap = Math.max(1.6, quiet + 0.4);
+    const gap = Math.max(1.6 * k, quiet + 0.4 * k);
     const groupH = q + gap + blockH;
     // Centred in the band, but never so high that the name runs into the QR's white border.
-    const groupTop = Math.min(bottom + (band + groupH) / 2, nameBottom - quiet - 0.2);
+    const groupTop = Math.min(bottom + (band + groupH) / 2, nameBottom - quiet - 0.2 * k);
     ops.push(qrOp(tag.scanIdentifier, tag.barcodeDots, (W - q) / 2, groupTop - q));
     drawLines((l) => (W - l.width) / 2, groupTop - q - gap);
-    if (groupTop - groupH < bottom - 1e-6) warnings.push('Too much on this small tag; check the preview');
+    if (groupTop - groupH < bottom - 1e-6) warnings.push('Too much on this tag; check the preview');
   } else {
-    const qx = EDGE + 0.3;
+    const qx = EDGE + 0.3 * k;
     ops.push(qrOp(tag.scanIdentifier, tag.barcodeDots, qx, bottom + (band - q) / 2));
     drawLines(() => qx + q + colGap, (top + bottom + blockH) / 2);
-    if (q > band + 1e-6 || blockH > band + 1e-6) warnings.push('Too much on this small tag; check the preview');
+    if (q > band + 1e-6 || blockH > band + 1e-6) warnings.push('Too much on this tag; check the preview');
   }
 
   return { ops, warnings };

@@ -185,7 +185,7 @@ export function LabelPicker({ label, geometry, tooLong, onChange }: Props) {
         Tag {fmt(geometry.w)} × {fmt(geometry.h)} mm
         {geometry.rotated ? ', printed turned 90° on the label' : ''}.{' '}
         {geometry.symbology === 'qr'
-          ? 'Small QR tag: store name, product name, QR code, MRP, price, Mfd month, code and Mfg/Mkt line.'
+          ? `QR tag${geometry.qrScale > 1 ? ` (scaled ${geometry.qrScale}×)` : ''}: store name, product name, QR code, MRP, price, Mfd month, code and Mfg/Mkt line.`
           : `Line barcode, room ${Math.floor(geometry.barcodeRoomMm)} mm.`}
       </p>
       {tooLong > 0 && (

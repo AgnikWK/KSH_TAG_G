@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import fontkit from '@pdf-lib/fontkit';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { expandTags } from '@/core/tags/csv/expand';
-import { withCopies } from '@/core/tags/csv/validate';
+import { validateRows, validationFor, withCopies } from '@/core/tags/csv/validate';
+import { parseTagCsv } from '@/core/tags/csv/parse';
 import { renderTagsPdf } from '@/core/tags/pdf/render-pdf';
-import { fonts, loadSampleRows } from '../helpers/fixtures';
+import { fonts, loadSampleRows, readSample } from '../helpers/fixtures';
 
 const MM = 72 / 25.4;
+const ROLL = { widthMm: 75, lengthMm: 125, orientation: 'horizontal' } as const;
+const SAMPLE = parseTagCsv(readSample('ksh_tags_sample_input.csv')).rows;
 
 /** Decoded content stream(s) of a page as text. */
 function pageContent(doc: PDFDocument, index: number): string {
@@ -23,23 +26,24 @@ async function load(bytes: Uint8Array) {
 describe('PDF rendering', () => {
   const rows = loadSampleRows();
 
-  it('print PDF: 75 × 125 mm pages (212.6 × 354.3 pt), one per tag', async () => {
+  it('print PDF (default label): 51 × 32 mm pages, one per tag', async () => {
     const doc = await load(await renderTagsPdf(expandTags(rows, 1), { mode: 'print', fonts }));
     expect(doc.getPageCount()).toBe(20);
     for (const page of doc.getPages()) {
       const { width, height } = page.getSize();
-      expect(Math.abs(width - 212.6)).toBeLessThan(0.1);
-      expect(Math.abs(height - 354.3)).toBeLessThan(0.1);
-      expect(width / MM).toBeCloseTo(75, 6);
-      expect(height / MM).toBeCloseTo(125, 6);
+      expect(width / MM).toBeCloseTo(51, 6);
+      expect(height / MM).toBeCloseTo(32, 6);
     }
   });
 
-  it('preview PDF: 125 × 75 mm pages', async () => {
-    const doc = await load(await renderTagsPdf(expandTags(rows, 1), { mode: 'preview', fonts }));
-    const { width, height } = doc.getPage(0).getSize();
-    expect(width / MM).toBeCloseTo(125, 6);
-    expect(height / MM).toBeCloseTo(75, 6);
+  it('75 × 125 roll: print pages 75 × 125 mm, preview pages 125 × 75 mm', async () => {
+    const big = validateRows(SAMPLE, validationFor(ROLL));
+    const print = await load(await renderTagsPdf(expandTags(big, 1), { mode: 'print', fonts, label: ROLL }));
+    expect(print.getPage(0).getSize().width / MM).toBeCloseTo(75, 6);
+    expect(print.getPage(0).getSize().height / MM).toBeCloseTo(125, 6);
+    const preview = await load(await renderTagsPdf(expandTags(big, 1), { mode: 'preview', fonts, label: ROLL }));
+    expect(preview.getPage(0).getSize().width / MM).toBeCloseTo(125, 6);
+    expect(preview.getPage(0).getSize().height / MM).toBeCloseTo(75, 6);
   });
 
   it('page count = sum of copies', async () => {
@@ -75,8 +79,9 @@ describe('PDF rendering', () => {
     }
   });
 
-  it('print pages use the +90° rotation (translate 75 mm, rotate)', async () => {
-    const bytes = await renderTagsPdf(expandTags(rows.slice(0, 1), 1), { mode: 'print', fonts });
+  it('75 × 125 print pages use the +90° rotation (translate 75 mm, rotate)', async () => {
+    const big = validateRows(SAMPLE, validationFor(ROLL));
+    const bytes = await renderTagsPdf(expandTags(big.slice(0, 1), 1), { mode: 'print', fonts, label: ROLL });
     const doc = await load(bytes);
     const text = pageContent(doc, 0);
     // The whole tag is drawn inside q … Q after "0 1 -1 0 <75 mm> 0 cm".

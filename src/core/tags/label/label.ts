@@ -8,6 +8,7 @@
  * the standard 125 × 75 tag on the 75 × 125 roll).
  */
 import { MAX_BARCODE_MM } from '../barcode/code128';
+import { MAX_QR_DOTS, QR_TARGET_MM } from '../barcode/qr';
 
 export type Orientation = 'horizontal' | 'vertical';
 
@@ -26,14 +27,15 @@ export interface LabelPreset {
   note: string;
 }
 
-/** Sizes offered in the app. 75 × 125 is the current KSH roll. */
+/** Sizes offered in the app. Every size prints a QR code (owner's decision, 27 Nov 2026). */
 export const LABEL_PRESETS: readonly LabelPreset[] = [
-  { id: '75x125', widthMm: 75, lengthMm: 125, note: 'Current KSH tag' },
-  { id: '100x50', widthMm: 100, lengthMm: 50, note: 'Fits every current code' },
-  { id: '51x32', widthMm: 51, lengthMm: 32, note: 'Small QR tag' },
+  { id: '51x32', widthMm: 51, lengthMm: 32, note: 'QR tag (default)' },
+  { id: '100x50', widthMm: 100, lengthMm: 50, note: 'Medium QR tag' },
+  { id: '75x125', widthMm: 75, lengthMm: 125, note: 'Large QR tag' },
 ];
 
-export const DEFAULT_LABEL: LabelSpec = { widthMm: 75, lengthMm: 125, orientation: 'horizontal' };
+/** The small QR tag is the default for both Upload CSV and Search & print. */
+export const DEFAULT_LABEL: LabelSpec = { widthMm: 51, lengthMm: 32, orientation: 'horizontal' };
 
 /** Limits for a custom size. The GX430t prints at most 104 mm across. */
 export const LABEL_LIMITS = { minMm: 20, maxWidthMm: 104, maxLengthMm: 300 } as const;
@@ -41,10 +43,10 @@ export const LABEL_LIMITS = { minMm: 20, maxWidthMm: 104, maxLengthMm: 300 } as 
 /** The exact docs/03 tag (125 × 75 design). */
 const STANDARD = { w: 125, h: 75, margin: 6 } as const;
 
-/** Below this short side the tag is the small QR tag (Classic design): a QR code instead of a line barcode. */
+/** Below this short side the QR tag is drawn at its original 51 × 32 size (scale 1); bigger labels scale it up. */
 export const COMPACT_BELOW_MM = 40;
 
-/** Line barcode (Code 128) on normal tags; QR code on small tags. */
+/** Every label prints a QR code. Code 128 stays in the code (and its tests) but is no longer used for tags. */
 export type Symbology = 'code128' | 'qr';
 
 export interface TagGeometry {
@@ -60,10 +62,15 @@ export interface TagGeometry {
   standard: boolean;
   /** Small tag (short side < 40 mm): the Classic QR tag. */
   compact: boolean;
-  /** Which code is printed: line barcode or QR. */
+  /** Which code is printed: always 'qr'. */
   symbology: Symbology;
-  /** Most room for the QR side (mm) on small tags; 0 on line-barcode tags. */
+  /** Most room for the QR side (mm). */
   qrRoomMm: number;
+  /** How much the 51 × 32 QR design is scaled up for this label (1 on small labels, up to 2.5). */
+  qrScale: number;
+  /** Preferred QR size (mm) and the largest square (printer dots) for this label. */
+  qrTargetMm: number;
+  qrMaxDots: number;
   /** Side margin (mm). */
   marginMm: number;
   /** Most room the barcode may take, quiet zones included (mm). */
@@ -79,8 +86,11 @@ export function labelGeometry(label: LabelSpec = DEFAULT_LABEL): TagGeometry {
   const standard = w === STANDARD.w && h === STANDARD.h;
   const marginMm = standard ? STANDARD.margin : Math.min(6, Math.max(2, round1(w * 0.048)));
   const compact = !standard && short < COMPACT_BELOW_MM;
+  // The QR design was made for 51 × 32; bigger labels get the same design scaled (fonts, gaps, QR).
+  const fitScale = w >= h ? Math.min(w / 51, h / 32) : Math.min(w / 32, h / 51);
+  const qrScale = compact ? 1 : Math.round(Math.min(2.5, Math.max(1, fitScale)) * 100) / 100;
   // QR room: landscape = the band between the name and the code lines; portrait = the width.
-  const qrRoomMm = !compact ? 0 : round1(w >= h ? Math.min(h - 16.5, w * 0.4) : Math.min(w - 8.8, h * 0.4));
+  const qrRoomMm = round1(w >= h ? Math.min(h - 16.5 * qrScale, w * 0.4) : Math.min(w - 8.8 * qrScale, h * 0.4));
   return {
     w,
     h,
@@ -89,8 +99,11 @@ export function labelGeometry(label: LabelSpec = DEFAULT_LABEL): TagGeometry {
     rotated: w !== label.widthMm,
     standard,
     compact,
-    symbology: compact ? 'qr' : 'code128',
+    symbology: 'qr',
     qrRoomMm,
+    qrScale,
+    qrTargetMm: Math.round(QR_TARGET_MM * qrScale * 10) / 10,
+    qrMaxDots: Math.round(MAX_QR_DOTS * qrScale),
     marginMm,
     barcodeRoomMm: standard ? MAX_BARCODE_MM : round1(w - 2 * marginMm),
   };

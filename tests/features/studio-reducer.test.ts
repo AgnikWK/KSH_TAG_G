@@ -111,17 +111,21 @@ describe('studioReducer', () => {
   it('setLabel re-checks every row for the new size, keeping ids and copies', () => {
     const base = run(sample());
     const s0 = studioReducer(base, { type: 'setCopies', id: base.rows[18].id, value: '4' });
-    // A narrow line-barcode tag: only the two short Wishkaro codes fit; the 18 long SKU codes become errors.
-    const small = studioReducer(s0, { type: 'setLabel', label: { widthMm: 75, lengthMm: 125, orientation: 'vertical' } });
-    expect(small.rows.filter((r) => r.status === 'ready').map((r) => r.raw.scanIdentifier)).toEqual(['bt539cfe', 'bt624y']);
-    expect(small.rows[0].errors[0]).toContain('too long for 75 × 125 mm vertical');
-    expect(small.rows.map((r) => r.id)).toEqual(s0.rows.map((r) => r.id));
-    expect(small.rows[18].copies).toBe(4);
-    // Back to the standard roll: everything is ready again.
-    const back = studioReducer(small, { type: 'setLabel', label: initialStudioState.label });
-    expect(back.rows.every((r) => r.status === 'ready')).toBe(true);
+    // Every size prints a QR, so every sample code fits; the QR gets bigger on the big label.
+    const big = studioReducer(s0, { type: 'setLabel', label: { widthMm: 75, lengthMm: 125, orientation: 'vertical' } });
+    expect(big.rows.every((r) => r.status === 'ready')).toBe(true);
+    expect(big.rows[0].tag!.barcodeDots).toBeGreaterThan(s0.rows[0].tag!.barcodeDots);
+    expect(big.rows.map((r) => r.id)).toEqual(s0.rows.map((r) => r.id));
+    expect(big.rows[18].copies).toBe(4);
+    // Too much text for a QR on the small default tag is an error there.
+    const long = studioReducer(run(), {
+      type: 'loaded',
+      name: 'x.csv',
+      content: { kind: 'csv', text: `${header}\n${'X'.repeat(200)},Long,,,100,50,1` },
+    });
+    expect(long.rows[0].errors[0]).toContain('for a QR on 51 × 32 mm');
     // Same label again changes nothing.
-    expect(studioReducer(small, { type: 'setLabel', label: { ...small.label } })).toBe(small);
+    expect(studioReducer(big, { type: 'setLabel', label: { ...big.label } })).toBe(big);
   });
 
   it('the label is kept when a file is loaded or the list is cleared', () => {
@@ -129,11 +133,8 @@ describe('studioReducer', () => {
     const s = studioReducer(run(), { type: 'setLabel', label });
     const loaded = studioReducer(s, sample());
     expect(loaded.label).toEqual(label);
-    expect(loaded.rows.filter((r) => r.status === 'ready')).toHaveLength(2);
+    expect(loaded.rows.filter((r) => r.status === 'ready')).toHaveLength(20);
     expect(studioReducer(loaded, { type: 'clear' }).label).toEqual(label);
-    // Copies edits are checked against the chosen label too.
-    const longId = loaded.rows[0].id;
-    expect(studioReducer(loaded, { type: 'setCopies', id: longId, value: '2' }).rows[0].status).toBe('error');
   });
 
   it('the 51 × 32 QR tag accepts every sample code (new and old SKUs)', () => {

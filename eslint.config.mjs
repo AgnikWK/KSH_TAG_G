@@ -15,5 +15,5 @@ export default defineConfig([
       ],
     },
   },
-  globalIgnores(['.next/**', 'out/**', 'node_modules/**', 'reference/**', 'next-env.d.ts']),
+  globalIgnores(['src/generated/**', '.next/**', 'out/**', 'node_modules/**', 'reference/**', 'next-env.d.ts']),
 ]);

@@ -1,10 +1,11 @@
 /**
  * KSH tag layout model. A pure function from tag data to drawing instructions.
  *
- * The standard 125 × 75 mm tag (docs/03) is copied from reference/old_sku_tag_reference.py and
- * reference/new_sku_tag_reference.py and is never changed. Other label sizes use the fitted
- * layout in fitted-layout.ts (same content, sized to the label). Small labels (short side
- * under 40 mm, e.g. 51 × 32) use the Classic QR tag in qr-tag-layout.ts.
+ * Every label prints the Classic QR tag (qr-tag-layout.ts): designed for 51 × 32 mm and scaled up
+ * for bigger labels (owner's decision, 27 Nov 2026: QR on every size, no line barcode).
+ * The old Code 128 tags are kept below for reference and their tests: the docs/03 125 × 75 tag
+ * (copied from reference/*.py) and the fitted line-barcode layout (fitted-layout.ts). They are no
+ * longer reachable from labelGeometry(), which always says 'qr'.
  *
  * Coordinates are in mm from the BOTTOM-LEFT of the design. Text y values are baselines.
  * Font sizes and line widths are in points. The renderer (PDF or SVG) only plays these back.
@@ -37,7 +38,13 @@ export const MARGIN_MM = 6;
 /** Max text width (design width minus both margins). */
 export const TEXT_MAX_MM = DESIGN_W_MM - 2 * MARGIN_MM; // 113
 
-const STANDARD_GEOMETRY = labelGeometry();
+const DEFAULT_GEOMETRY = labelGeometry();
+
+/** Geometry of the old docs/03 Code 128 tag (125 × 75 design on the 75 × 125 roll). Not printed any more. */
+export const CODE128_STANDARD_GEOMETRY: TagGeometry = {
+  ...labelGeometry({ widthMm: 75, lengthMm: 125, orientation: 'horizontal' }),
+  symbology: 'code128',
+};
 
 /** Shrink by 0.5 pt from `start` until the text fits `maxMm`, never below 6 pt. */
 export function fitFontSize(text: string, font: FontId, start: number, measure: Measure, maxMm = TEXT_MAX_MM): number {
@@ -47,13 +54,14 @@ export function fitFontSize(text: string, font: FontId, start: number, measure: 
 }
 
 /**
- * Lay out one tag for a label. Without `geometry` this is the standard 125 × 75 KSH tag.
+ * Lay out one tag for a label. Without `geometry` this is the default 51 × 32 QR tag.
  * `tag.barcodeDots` must have been chosen for the same label (validateRow with validationFor(label)).
- * `date` sets the "Mfd" month on the small QR tag (default: now).
+ * `date` sets the "Mfd" month on the QR tag (default: now).
  */
-export function layoutTag(tag: TagData, metrics: FontMetrics, geometry: TagGeometry = STANDARD_GEOMETRY, date?: Date): TagLayout {
+export function layoutTag(tag: TagData, metrics: FontMetrics, geometry: TagGeometry = DEFAULT_GEOMETRY, date?: Date): TagLayout {
+  if (geometry.symbology === 'qr') return layoutQrTag(tag, metrics, geometry, date);
   if (geometry.standard) return layoutStandard(tag, metrics);
-  return geometry.symbology === 'qr' ? layoutQrTag(tag, metrics, geometry, date) : layoutFitted(tag, metrics, geometry);
+  return layoutFitted(tag, metrics, geometry);
 }
 
 /** The docs/03 tag, 125 × 75 mm. */

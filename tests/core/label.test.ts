@@ -4,7 +4,7 @@ import { QUIET_MODULES } from '@/core/tags/barcode/code128';
 import { QR_QUIET_MODULES } from '@/core/tags/barcode/qr';
 import { expandTags, pdfFileName } from '@/core/tags/csv/expand';
 import { parseTagCsv } from '@/core/tags/csv/parse';
-import { ERR, validateRow, validateRows, validationFor } from '@/core/tags/csv/validate';
+import { CODE128_VALIDATION, ERR, validateRow, validateRows, validationFor } from '@/core/tags/csv/validate';
 import {
   DEFAULT_LABEL,
   LABEL_PRESETS,
@@ -43,17 +43,23 @@ const raw = (scanIdentifier: string, over: Partial<RawRow> = {}): RawRow => ({
 });
 
 describe('label geometry', () => {
-  it('the default is the docs/03 tag: 125 × 75 design, turned onto the 75 × 125 roll', () => {
+  it('the default is the 51 × 32 QR tag; every label prints a QR code', () => {
+    expect(DEFAULT_LABEL).toEqual(SMALL);
     expect(labelGeometry(DEFAULT_LABEL)).toMatchObject({
-      w: 125,
-      h: 75,
-      pageW: 75,
-      pageH: 125,
-      rotated: true,
-      standard: true,
-      compact: false,
-      barcodeRoomMm: 113,
+      w: 51,
+      h: 32,
+      rotated: false,
+      compact: true,
+      symbology: 'qr',
+      qrScale: 1,
     });
+    for (const p of LABEL_PRESETS) {
+      for (const o of ['horizontal', 'vertical'] as const)
+        expect(labelGeometry(L(p.widthMm, p.lengthMm, o)).symbology).toBe('qr');
+    }
+    // 75 × 125 on its roll: the 125 × 75 design, turned 90°, with the QR design scaled up.
+    expect(labelGeometry(L(75, 125))).toMatchObject({ w: 125, h: 75, pageW: 75, pageH: 125, rotated: true, qrScale: 2.34 });
+    expect(labelGeometry(L(100, 50))).toMatchObject({ qrScale: 1.56 });
   });
 
   it('51 × 32: horizontal is the label as printed; vertical is turned', () => {
@@ -96,15 +102,26 @@ describe('barcode fit per label', () => {
     expect(validateRow(raw('X'.repeat(200)), undefined, opts).errors[0]).toBe(`${ERR.barcodeTooLong} for a QR on 51 × 32 mm`);
   });
 
-  it('long SKU codes still do not fit as a line barcode on narrow tags', () => {
-    const long = validateRow(raw(LONG), undefined, validationFor(L(75, 125, 'vertical')));
-    expect(long.errors[0]).toBe(`${ERR.barcodeTooLong} for 75 × 125 mm vertical (needs 87 mm, fits 67 mm)`);
+  it('long SKU codes fit as a QR on every size (they did not fit as a line barcode on narrow tags)', () => {
+    for (const p of LABEL_PRESETS) {
+      for (const o of ['horizontal', 'vertical'] as const) {
+        expect(validateRows(SAMPLE, validationFor(L(p.widthMm, p.lengthMm, o))).every((r) => r.status === 'ready')).toBe(true);
+      }
+    }
+    const asBars = validateRow(raw(LONG), undefined, {
+      ...CODE128_VALIDATION,
+      barcodeRoomMm: 67,
+      labelName: '75 × 125 mm vertical',
+    });
+    expect(asBars.errors[0]).toBe(`${ERR.barcodeTooLong} for 75 × 125 mm vertical (needs 87 mm, fits 67 mm)`);
   });
 
-  it('100 × 50 fits every sample code; the standard label keeps the plain message', () => {
-    expect(validateRows(SAMPLE, validationFor(L(100, 50))).every((r) => r.status === 'ready')).toBe(true);
-    expect(validationFor(DEFAULT_LABEL)).toEqual({});
-    expect(validateRow(raw('x'.repeat(60))).errors).toEqual([ERR.barcodeTooLong]);
+  it('bigger labels print a bigger QR (whole printer dots, ≥ 4 squares of white)', () => {
+    const big = validateRow(raw(LONG), undefined, validationFor(L(75, 125))).tag!.barcodeDots;
+    const mid = validateRow(raw(LONG), undefined, validationFor(L(100, 50))).tag!.barcodeDots;
+    expect(big).toBeGreaterThan(mid);
+    expect(mid).toBeGreaterThan(6);
+    expect(validateRow(raw('x'.repeat(200))).errors).toEqual([`${ERR.barcodeTooLong} for a QR on 51 × 32 mm`]);
   });
 });
 
@@ -226,33 +243,34 @@ describe('content per size', () => {
     const tag = validateRow(raw('bt539cfe', { productName: 'W'.repeat(60) }), undefined, validationFor(SMALL)).tag!;
     const { ops, warnings } = layoutTag(tag, metrics, labelGeometry(SMALL));
     expect((ops.filter((o) => o.kind === 'text')[1] as TextOp).text.endsWith('…')).toBe(true);
-    expect(warnings).toContain('Product name shortened to fit the small tag');
+    expect(warnings).toContain('Product name shortened to fit the tag');
   });
 
-  it('bigger tags keep the full KSH content, including MRP, price and footer', () => {
-    const label = L(100, 50);
-    const tag = validateRow(raw('bt539cfe'), undefined, validationFor(label)).tag!;
-    const texts = layoutTag(tag, metrics, labelGeometry(label))
-      .ops.filter((o): o is TextOp => o.kind === 'text')
-      .map((t) => t.text);
-    expect(texts).toEqual(
-      expect.arrayContaining([
-        'KIDS SURPLUS HUB',
-        'MAXIMUM RETAIL PRICE',
-        '₹998.00',
-        'OUR PRICE',
-        '₹282',
-        'You save ₹716',
-        '(Inclusive of all Taxes)',
-        'bt539cfe',
-        'Customer care: 9972769817  |  care@wishkaro.com',
-      ]),
-    );
+  it('bigger labels print the same QR tag content, scaled up', () => {
+    const small = validateRow(raw('bt539cfe'), undefined, validationFor(SMALL)).tag!;
+    const textsOf = (label: LabelSpec, tag = validateRow(raw('bt539cfe'), undefined, validationFor(label)).tag!) =>
+      layoutTag(tag, metrics, labelGeometry(label), NOV_26).ops.filter((o): o is TextOp => o.kind === 'text');
+    const want = textsOf(SMALL, small).map((t) => t.text);
+    for (const label of [L(100, 50), L(75, 125), L(75, 125, 'vertical')]) {
+      const texts = textsOf(label);
+      // Same content (portrait tags may wrap the name and the legal footer onto two lines).
+      const flat = (xs: string[]) =>
+        xs
+          .join(' ')
+          .replace(/\s*\|\s*/g, ' ')
+          .split(' ')
+          .sort()
+          .join(' ');
+      expect(flat(texts.map((t) => t.text))).toBe(flat(want));
+      // Bigger type than on the 51 × 32 tag.
+      expect(Math.max(...texts.map((t) => t.size))).toBeGreaterThan(Math.max(...textsOf(SMALL, small).map((t) => t.size)));
+    }
+    expect(want).toEqual(expect.arrayContaining(['KIDS SURPLUS HUB', 'MRP ₹998.00', '₹282', 'Mfd: Nov-26', 'bt539cfe']));
   });
 
-  it('the default label still gives exactly the docs/03 layout', () => {
+  it('the default label is the layout used when no geometry is given', () => {
     const tag = validateRow(raw('bt539cfe')).tag!;
-    expect(layoutTag(tag, metrics, labelGeometry(DEFAULT_LABEL))).toEqual(layoutTag(tag, metrics));
+    expect(layoutTag(tag, metrics, labelGeometry(DEFAULT_LABEL), NOV_26)).toEqual(layoutTag(tag, metrics, undefined, NOV_26));
   });
 });
 

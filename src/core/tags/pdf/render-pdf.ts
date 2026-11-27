@@ -60,6 +60,8 @@ export interface RenderOptions {
   title?: string;
   /** Label size and orientation (default: the 75 × 125 roll, horizontal tag). */
   label?: LabelSpec;
+  /** Date printed as "Mfd" on QR tags (default: now). Phase 2 re-downloads pass the job date. */
+  date?: Date;
 }
 
 /** Font resource names used inside every tag XObject. */
@@ -130,7 +132,7 @@ export async function renderTagsPdf(tags: TagData[], opts: RenderOptions): Promi
   const xobjectFor = (tag: TagData): PDFRef => {
     let ref = xobjects.get(tag);
     if (!ref) {
-      const stream = doc.context.formXObject(opsToPdf(layoutTag(tag, metrics, geometry).ops, fonts), {
+      const stream = doc.context.formXObject(opsToPdf(layoutTag(tag, metrics, geometry, opts.date).ops, fonts), {
         BBox: bbox,
         Resources: resources,
       });

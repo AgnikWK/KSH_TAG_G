@@ -2,8 +2,7 @@
 export const siteConfig = {
   name: 'KSH Tag Studio',
   store: 'Kids Surplus Hub',
-  description:
-    'Price tags with Code 128 barcodes for the Kids Surplus Hub store (Zebra GX430t; 75 × 125 mm and other label sizes).',
+  description: 'Price tags with QR codes for the Kids Surplus Hub store (Zebra GX430t; 51 × 32 mm and other label sizes).',
   printer: {
     model: 'Zebra GX430t',
     dpi: 300,

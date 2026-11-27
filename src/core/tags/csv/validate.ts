@@ -1,6 +1,6 @@
 import { MIN_MODULE_DOTS, isPrintableAscii, neededWidthMm, planBarcode } from '../barcode/code128';
 import { chooseQrDots, encodeQr } from '../barcode/qr';
-import { labelGeometry, labelName, type LabelSpec } from '../label/label';
+import { DEFAULT_LABEL, labelGeometry, labelName, type LabelSpec } from '../label/label';
 import type { Layout, RawRow, TagData, ValidatedRow } from '../types';
 
 export const MAX_COPIES = 999;
@@ -84,21 +84,33 @@ export interface ValidateOptions {
   barcodeRoomMm?: number;
   /** Shown in the "too long" error when the label is not the standard one, e.g. "51 × 32 mm". */
   labelName?: string;
-  /** Small tags print a QR code: the code must fit `qrRoomMm` instead of a barcode width. */
+  /** Tags print a QR code: the code must fit `qrRoomMm`. (`code128` = the old line barcode, kept for its tests.) */
   symbology?: 'code128' | 'qr';
   qrRoomMm?: number;
+  qrTargetMm?: number;
+  qrMaxDots?: number;
 }
 
 /** Validation options for a label size. */
 export function validationFor(label: LabelSpec): ValidateOptions {
   const g = labelGeometry(label);
-  if (g.standard) return {};
   const name = `${labelName(label)}${label.orientation === 'vertical' ? ' vertical' : ''}`;
-  if (g.symbology === 'qr') return { symbology: 'qr', qrRoomMm: g.qrRoomMm, labelName: name };
-  return { barcodeRoomMm: g.barcodeRoomMm, labelName: name };
+  if (g.symbology === 'qr') {
+    return { symbology: 'qr', qrRoomMm: g.qrRoomMm, qrTargetMm: g.qrTargetMm, qrMaxDots: g.qrMaxDots, labelName: name };
+  }
+  return g.standard ? {} : { barcodeRoomMm: g.barcodeRoomMm, labelName: name };
 }
 
-export function validateRow(raw: RawRow, id?: string, opts: ValidateOptions = {}): ValidatedRow {
+let defaultOpts: ValidateOptions | null = null;
+/** Options for the default label (the 51 × 32 QR tag), used when none are given. */
+export function defaultValidation(): ValidateOptions {
+  return (defaultOpts ??= validationFor(DEFAULT_LABEL));
+}
+
+/** The old Code 128 line-barcode check (75 × 125 docs/03 tag). Kept for the barcode library tests. */
+export const CODE128_VALIDATION: ValidateOptions = { symbology: 'code128' };
+
+export function validateRow(raw: RawRow, id?: string, opts: ValidateOptions = defaultValidation()): ValidatedRow {
   const errors: string[] = [];
   const code = raw.scanIdentifier.trim();
   const name = raw.productName.trim();
@@ -114,7 +126,7 @@ export function validateRow(raw: RawRow, id?: string, opts: ValidateOptions = {}
     try {
       if (opts.symbology === 'qr') {
         // Small tag: a QR code. `barcodeDots` is then the QR square size in dots.
-        barcodeDots = chooseQrDots(encodeQr(code).n, opts.qrRoomMm ?? 0);
+        barcodeDots = chooseQrDots(encodeQr(code).n, opts.qrRoomMm ?? 0, opts.qrTargetMm, opts.qrMaxDots);
         if (barcodeDots === null) errors.push(`${ERR.barcodeTooLong} for a QR on ${opts.labelName ?? 'this label'}`);
       } else {
         const plan = opts.barcodeRoomMm === undefined ? planBarcode(code) : planBarcode(code, opts.barcodeRoomMm);
@@ -179,17 +191,17 @@ export function validateRow(raw: RawRow, id?: string, opts: ValidateOptions = {}
   };
 }
 
-export function validateRows(rows: RawRow[], opts: ValidateOptions = {}): ValidatedRow[] {
+export function validateRows(rows: RawRow[], opts: ValidateOptions = defaultValidation()): ValidatedRow[] {
   return rows.map((r) => validateRow(r, undefined, opts));
 }
 
 /** Check an already validated row again (e.g. for another label size), keeping its id. */
-export function revalidate(row: ValidatedRow, opts: ValidateOptions = {}): ValidatedRow {
+export function revalidate(row: ValidatedRow, opts: ValidateOptions = defaultValidation()): ValidatedRow {
   return validateRow(row.raw, row.id, opts);
 }
 
 /** Change the Copies of an already validated row (UI edit) and re-validate it, keeping its id. */
-export function withCopies(row: ValidatedRow, copiesText: string, opts: ValidateOptions = {}): ValidatedRow {
+export function withCopies(row: ValidatedRow, copiesText: string, opts: ValidateOptions = defaultValidation()): ValidatedRow {
   return validateRow({ ...row.raw, copies: copiesText }, row.id, opts);
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTagCsv } from '@/core/tags/csv/parse';
 import {
+  CODE128_VALIDATION,
   ERR,
   buildSkuLine,
   chooseLayout,
@@ -143,7 +144,12 @@ describe('validation errors', () => {
   it('valid row has no errors', () => expect(errs({})).toEqual([]));
   it('missing barcode', () => expect(errs({ scanIdentifier: '' })).toEqual([ERR.missingBarcode]));
   it('invalid characters', () => expect(errs({ scanIdentifier: 'bt539–cfe' })).toEqual([ERR.invalidBarcode]));
-  it('too long', () => expect(errs({ scanIdentifier: 'A'.repeat(40) })).toEqual([ERR.barcodeTooLong]));
+  it('too long (old Code 128 rule)', () =>
+    expect(validateRow(raw({ scanIdentifier: 'A'.repeat(40) }), undefined, CODE128_VALIDATION).errors).toEqual([
+      ERR.barcodeTooLong,
+    ]));
+  it('too long for a QR on the default 51 × 32 tag', () =>
+    expect(errs({ scanIdentifier: 'A'.repeat(200) })).toEqual([`${ERR.barcodeTooLong} for a QR on 51 × 32 mm`]));
   it('missing name', () => expect(errs({ productName: '' })).toEqual([ERR.missingName]));
   it('bad MRP', () => {
     expect(errs({ mrp: '' })).toEqual([ERR.badMrp]);

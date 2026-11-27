@@ -147,7 +147,7 @@ export function RowsToolbar({
         <p className="text-sm text-rose-700">
           {summary.errors} row{summary.errors === 1 ? ' has' : 's have'} errors and will not be printed.{' '}
           {sizeErrors === summary.errors
-            ? 'Their barcodes are too long for this label size: choose a bigger label on the right.'
+            ? 'Their codes are too long for a QR on this label size: choose a bigger label on the right.'
             : 'Fix them in your file (the Row number shows where) and load it again.'}
         </p>
       )}

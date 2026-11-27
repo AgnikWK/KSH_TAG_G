@@ -7,3 +7,7 @@ public
 docs
 *.md
 package-lock.json
+src/generated
+supabase
+.claude
+.mcp.json

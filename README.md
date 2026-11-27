@@ -1,64 +1,102 @@
 # KSH Tag Studio
 
-Price-tag + barcode generator for the **Kids Surplus Hub (KSH)** offline store.
+Price tags with **QR codes** for the **Kids Surplus Hub (KSH)** offline store (Zebra GX430t, 300 dpi).
 
-**Phase 1 (built):** drop a CSV or Excel file → check the table and live preview → choose the label size → download a print-ready PDF for the Zebra GX430t (300 dpi; 75 × 125 mm roll by default, 100 × 50, 51 × 32 or custom). It runs entirely in the browser: no login, no server, no secrets, nothing is uploaded.
+- **Search & print (Phase 2):** sign in → scan a tag or type a SKU / product name (live suggestions from Shopify while you type) → type the **Quantity** → **OK / Generate** → the print PDF and the expanded CSV download, and the job is saved in **History**. Name, colour, size range, MRP and our price come from Shopify, read again on the server at Generate (the browser never decides prices).
+- **Upload CSV (Phase 1, fallback):** drop a CSV or Excel file → check the table and live preview → download the print PDF. Runs entirely in the browser with **no login**, so it keeps working if Shopify, the database or the server is down.
 
-## Run it
+Every label size prints the same QR tag ("Classic" design): **51 × 32 mm (default)**, 100 × 50, 75 × 125 or custom; bigger labels get the same design scaled up.
+
+## Run it locally
 
 Requires Node.js 20.9+ (`.nvmrc` pins 22; built and tested with Node 26).
 
 ```bash
-npm install          # once
-npm run dev          # http://localhost:3000 (development)
+npm install          # once (also generates the Prisma client)
+cp .env.example .env.local   # then fill it in (see "Settings")
+npm run dev          # http://localhost:3000
 npm run check        # typecheck + lint + format check + tests (run before every deploy)
-npm run build        # static site in out/
-npx serve out        # serve the built site locally (or: python -m http.server -d out)
+npm run build && npm start   # production build on http://localhost:3000
 ```
 
-Other scripts: `npm test`, `npm run test:watch`, `npm run lint` / `lint:fix`, `npm run format`, `npm run typecheck`.
+No Shopify credentials yet? Set `USE_MOCK_SHOPIFY=true` to use the built-in demo data (bt539cfe, 15-M-PANT-…, 1-M-SHIRT-…).
 
-## Deploy
+## Setup (once)
 
-`npm run build` writes a fully static site to `out/`. Host it anywhere:
+### 1. Shopify Dev Dashboard app (read-only)
 
-- **Vercel**: import the project; framework = Next.js. No env vars are needed in Phase 1. Note: the Hobby plan is not for commercial use (see docs/05 D8).
-- **Netlify / Cloudflare Pages**: build command `npm run build`, publish directory `out`.
-- **Any web server / shared drive**: copy the contents of `out/`. It must be served over http(s) at the site root, because the fonts load from `/fonts/…`.
+1. In the Shopify **Dev Dashboard** (same organisation as the store), create an app, give it the scopes **`read_products`, `read_inventory`, `read_locations`** and nothing else, and install it on `bp9qw7-1x.myshopify.com`.
+2. Copy its **Client ID** and **Client secret** into `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET`. The server gets an Admin API token with the client-credentials grant and refreshes it by itself. The app never writes to Shopify (queries only; mutations are refused in code).
+
+### 2. Database (Supabase Postgres)
+
+The tables live in a private schema `ksh` (not exposed to the Supabase Data API; RLS on). The SQL is in `supabase/migrations/` and was applied with the Supabase MCP. The app connects as the least-privilege role **`ksh_app`** (select/insert/update only, no DDL, no delete) through the **transaction pooler, port 6543**:
+
+```
+DATABASE_URL=postgresql://ksh_app.<project-ref>:<password>@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres
+```
+
+TLS is verified with the Supabase root CA bundled in `src/server/db/supabase-ca.ts`. To set up a new database: run the migration SQL, then `alter role ksh_app with login password '…'`.
+
+### 3. First admin
+
+On the first sign-in the app creates an admin from `ADMIN_USERNAME` / `ADMIN_PIN` (digits, 4–8, leading zeros count) if no admin exists yet. After that, manage users on **Users** (add, disable, reset PIN, role); changing the env values no longer changes anything.
+
+## Settings (environment variables)
+
+| Key | What |
+| --- | --- |
+| `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_API_VERSION` | `bp9qw7-1x.myshopify.com`, `2026-10` |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | Dev Dashboard app (secret) |
+| `KSH_LOCATION_ID`, `KSH_PRICE_LIST_ID` | KSH location and price list GIDs (docs/04) |
+| `USE_MOCK_SHOPIFY` | `true` = demo data, `false` = live store |
+| `DATABASE_URL` | Supabase transaction pooler URL for `ksh_app` (secret) |
+| `SESSION_SECRET` | Long random string that signs the login cookie (secret) |
+| `ADMIN_USERNAME`, `ADMIN_PIN` | First admin (used only while no admin exists) |
+
+`.env.example` lists them all. `.env.local` is git-ignored.
+
+## Deploy (Vercel)
+
+1. Vercel → Project → **Settings → Environment Variables**: add every key above for **Production** and **Preview**.
+2. Push the branch; Vercel builds it (`npm run build` = `prisma generate && next build`). `vercel.json` runs the functions in **Tokyo (`hnd1`)**, next to the database.
+3. Open `/api/health` on the deployment: Shopify, KSH location, KSH price list and Database must all be ✓ (also shown on **Users → System status**).
+
+Vercel's Hobby plan is not for commercial use (docs/05 D8).
 
 ## Using it in the store
 
-1. Click **Sample Excel** in the top bar (20 example products) or **Template** (empty). Fill one row per product on the **Tags** sheet: green columns are required, blue ones (Color, Size) only for old Wishkaro tags, amber is Copies. A red cell means a mistake. The **How to fill** sheet explains every column. (CSV versions are still available on the start screen.)
-2. Click **Open file** or drop the Excel (.xlsx) or CSV file anywhere on the page. Each row shows **Ready**, **Skipped** (Copies 0) or **Error** with the reason; **Row** is the row number in your file. Error rows are never printed. The **Errors** filter shows only the problems.
-3. Choose the **Label size** on the right (75 × 125, 100 × 50, 51 × 32 or Custom) and **Horizontal / Vertical**. Every row is checked again: codes too long for that label show as errors. Small labels (like 51 × 32) print the **QR tag**: store name, product name, QR code, MRP (struck, incl. of all taxes) / our price / Mfd month, the code, and the Mfg/Mkt + Country of Origin line. Every current code fits.
-4. Click a row (or use ↑ ↓) to see its tag on the right. Change **Copies** in the table, or use **Set all copies**.
-5. **Test print (1 each)** → print → scan each tag at the POS.
-6. **Download print PDF** → print on the Zebra at **Actual size / 100%** (never "Fit to page"), paper = the label size you chose. Set the same size in the Zebra printer settings and calibrate the printer after changing rolls.
+**Search & print** (`/`)
+
+1. Sign in with your username and PIN (5 wrong PINs lock the account for 15 minutes).
+2. Scan a tag, or type a code or words of the name. While you type, **live suggestions from Shopify** appear (e.g. `bt5` → every bt5… style); ↑ ↓ then Enter, or click, to add one. A scanner's code + Enter is added straight away.
+3. Type the **Quantity** (1–999) and press Enter to go back to the scanner. Stock is shown for information only.
+4. Products with missing data are **Blocked** with the reason (No KSH price / No MRP / No barcode / Unknown product type) and are not printed.
+5. Choose the label size, **Test print (1 each)**, scan the test tags at the POS, then **OK / Generate**. If Shopify changed since you added a product, nothing is printed: the app shows what changed and you confirm the new data.
+6. Print the PDF on the Zebra at **Actual size / 100%**, paper = the label size you chose.
+
+**History** (`/history`): every job (staff see their own, admins everyone's), with the products and a re-download of the identical PDF and CSV.
+
+**Upload CSV** (`/upload`, no login): the Phase 1 page. Fallback: on Search & print, **List as CSV** downloads the list in this page's format (fix it in Excel if needed, e.g. type a missing MRP) and the expanded CSV from Generate loads here too.
 
 ## Code layout
 
 ```
 src/
-  app/                       Next.js routes only: layout, page, error, not-found, icon, globals.css
-  config/site.ts             App name, printer facts, static asset paths, limits
-  core/tags/                 The tag pipeline. Framework-free (lint-enforced); Phase 2 reuses it on the server
-    csv/                     parse (headers + aliases) · validate (rules, derived values, Copies) · expand (one row per label)
-    barcode/code128.ts       Code 128 via bwip-js; bars 7/6/5/4/3 dots within 113 mm incl. quiet zones
-    barcode/qr.ts            QR code (small labels) via bwip-js; square size in whole printer dots
-    label/label.ts           Label sizes, orientation, page/rotation and barcode room per label
-    layout/                  tag-layout (standard docs/03 tag) · fitted-layout (other sizes) · qr-tag-layout (small Classic QR tag) · draw-ops · font-metrics
-    pdf/render-pdf.ts        Print (page = label, tag turned 90° when needed) and preview PDFs; one Form XObject per tag
-    xlsx/                    Colour-coded Excel template/sample (ExcelJS) and .xlsx reading. Lazy-loaded, not in index.ts
-    index.ts                 Public API
-  features/tag-studio/       The Tag Studio screen
-    components/              TagStudio, LabelPicker, RowsToolbar, RowsTable, CopiesInput, PreviewPanel, TagPreview, ActionsPanel, PrintGuide, EmptyState
-    hooks/                   useTagStudio (state + commands), useTagFonts
-    state/studio-reducer.ts  Pure reducer (unit-tested)
-  components/                Shared UI: layout/AppHeader (navbar), ui/Button, Badge, Toaster
-  lib/                       Browser helpers: download, read-tag-file (CSV/Excel, file checks, encoding), load-fonts, utils/cn
-public/                      fonts/ (DejaVu + licence), samples/ (sample + template CSV)
-tests/                       core/ (pipeline), features/ (reducer), helpers/
-docs/                        Spec (01–05) and DECISIONS_LOG.md
+  app/                       Routes: / (Search & print), /upload, /login, /history, /admin/users, api/*
+  proxy.ts                   Redirects signed-out visitors of signed-in pages to /login (Next 16 "proxy")
+  core/tags/                 Tag pipeline (framework-free): csv · barcode (qr, code128) · label · layout · pdf · xlsx
+  core/shopify/              Resolver: Shopify variants → tag rows (docs/04 rules), search syntax helpers
+  core/print/                Search & print API types, list → CSV
+  server/                    Server only: env, http, catalog (search/suggest/resolve), print-plan, print-jobs,
+                             shopify/ (token, graphql, queries, live, mock, fixtures), auth/, db/
+  features/search-print/     Search & print screen (SearchBar, ItemsTable, side panels, reducer, hook)
+  features/tag-studio/       Upload CSV screen (Phase 1)
+  features/admin/, auth/     History, Users, login form
+prisma/schema.prisma         Typed client for the ksh schema (no Prisma migrations)
+supabase/migrations/         The database schema (SQL)
+tests/                       core/, shopify/, server/, features/, helpers/
+docs/                        Spec (01–05), 06 Phase 2 plan, DECISIONS_LOG.md
 ```
 
 ## Build pack (spec)
@@ -67,15 +105,10 @@ docs/                        Spec (01–05) and DECISIONS_LOG.md
 | --- | --- |
 | `PROMPT.md` | The prompts for Claude Code (Phase 1, then Phase 2) |
 | `docs/01_PRODUCT_SPEC.md` | Who uses it, the workflows, what each phase must do |
-| `docs/02_CSV_FORMAT.md` | The CSV the app reads (Phase 1) and writes (Phase 2) |
-| `docs/03_TAG_DESIGN.md` | The exact KSH tag style: sizes, positions, fonts, barcode rules |
-| `docs/04_SHOPIFY_DATA.md` | Phase 2 only: where every value comes from in Shopify, IDs, rules |
+| `docs/02_CSV_FORMAT.md` | The CSV the app reads and writes |
+| `docs/03_TAG_DESIGN.md` | The original 75 × 125 line-barcode tag (replaced by the QR tag, see DECISIONS_LOG P2) |
+| `docs/04_SHOPIFY_DATA.md` | Where every value comes from in Shopify, IDs, rules |
 | `docs/05_DECISIONS.md` | Decisions already made, and open questions |
-| `samples/` | CSV template, 20-product sample input, sample expanded output |
-| `docs/TEST_CODE/` | QR test tags and the 5 design options for the 51 × 32 label (`npm run scan-test`, `node scripts/make-qr-designs.mjs`) |
-| `reference/` | The Python scripts and PNGs of the tags already printed and scanned in the store (layout source of truth) |
-
-## The two phases
-
-- **Phase 1 – Semi-automatic (done):** upload a CSV → preview → print-ready PDF.
-- **Phase 2 – Automatic (next):** staff search a SKU, type the quantity, click OK → the app fills name, prices, colour and size from Shopify → downloads the CSV and/or the print PDF. See Prompt 2 in `PROMPT.md`.
+| `docs/06_PHASE2_PLAN.md` | Phase 2 plan and user flows |
+| `docs/TEST_CODE/` | QR test tags and the design options for the 51 × 32 label |
+| `reference/` | Python scripts and PNGs of the tags printed before the app |

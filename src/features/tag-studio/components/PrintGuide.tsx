@@ -3,7 +3,7 @@ import { siteConfig } from '@/config/site';
 import { isDefaultLabel, labelName, type LabelSpec } from '@/core/tags';
 
 /** Printing instruction from docs/03 (for the chosen label), always visible next to the print buttons. */
-export function PrintGuide({ label }: { label: LabelSpec }) {
+export function PrintGuide({ label, flow = 'upload' }: { label: LabelSpec; flow?: 'upload' | 'search' }) {
   const { printer } = siteConfig;
   const paper = labelName(label);
   const orientation = label.lengthMm >= label.widthMm ? 'portrait' : 'landscape';
@@ -30,10 +30,19 @@ export function PrintGuide({ label }: { label: LabelSpec }) {
           <li>
             <strong>Test print (1 each)</strong>, print it and scan every tag at the POS.
           </li>
-          <li>
-            If all scan, <strong>Download print PDF</strong> (one page per copy) and print it.
-          </li>
-          <li>Do not print the Preview PDF; it is for checking on screen.</li>
+          {flow === 'upload' ? (
+            <>
+              <li>
+                If all scan, <strong>Download print PDF</strong> (one page per copy) and print it.
+              </li>
+              <li>Do not print the Preview PDF; it is for checking on screen.</li>
+            </>
+          ) : (
+            <li>
+              If all scan, type every <strong>Quantity</strong> and press <strong>OK / Generate</strong>: the print PDF (one page
+              per label) and the CSV download, and the job is saved in History.
+            </li>
+          )}
         </ol>
       </div>
     </details>
