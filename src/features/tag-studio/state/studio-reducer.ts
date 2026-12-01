@@ -26,6 +26,8 @@ export interface StudioSource {
 export interface StudioState {
   source: StudioSource | null;
   rows: ValidatedRow[];
+  /** Goes up with every load or clear, so an old Undo cannot put a row into another file's list. */
+  sourceKey: number;
   /** Problems with the file as a whole; when set, no rows are shown. */
   fileErrors: string[];
   /** Non-blocking note about the file (e.g. it was not UTF-8). */
@@ -48,6 +50,9 @@ export type StudioAction =
   | { type: 'loadFailed'; name: string; error: string }
   | { type: 'setCopies'; id: string; value: string }
   | { type: 'setAllCopies'; value: string }
+  | { type: 'remove'; id: string }
+  /** Undo of `remove`: puts the row back at its place in the file. */
+  | { type: 'restore'; row: ValidatedRow; sourceKey: number }
   | { type: 'select'; id: string }
   | { type: 'selectRelative'; delta: number }
   | { type: 'setFilter'; filter: RowFilter }
@@ -57,6 +62,7 @@ export type StudioAction =
 export const initialStudioState: StudioState = {
   source: null,
   rows: [],
+  sourceKey: 0,
   fileErrors: [],
   notice: null,
   selectedId: null,
@@ -77,7 +83,7 @@ function firstSelectable(rows: ValidatedRow[]): string | null {
 }
 
 export function studioReducer(state: StudioState, action: StudioAction): StudioState {
-  const fresh: StudioState = { ...initialStudioState, label: state.label };
+  const fresh: StudioState = { ...initialStudioState, label: state.label, sourceKey: state.sourceKey + 1 };
   const opts = validationFor(state.label);
   switch (action.type) {
     case 'loaded': {
@@ -118,6 +124,31 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const value = sanitizeCopiesInput(action.value);
       if (value === '') return state;
       return { ...state, rows: state.rows.map((r) => withCopies(r, value, opts)) };
+    }
+
+    case 'remove': {
+      const index = state.rows.findIndex((r) => r.id === action.id);
+      if (index === -1) return state;
+      const next = { ...state, rows: state.rows.filter((r) => r.id !== action.id) };
+      // Nothing left under this filter (e.g. the last error was removed): show all rows again.
+      if (visibleRows(next).length === 0) next.filter = 'all';
+      if (state.selectedId === action.id) {
+        // The row that moves into the removed row's place, or the one above at the end of the list.
+        const shown = visibleRows(next);
+        const after = new Set(state.rows.slice(index + 1).map((r) => r.id));
+        next.selectedId = (shown.find((r) => after.has(r.id)) ?? shown.at(-1))?.id ?? null;
+      }
+      return next;
+    }
+
+    case 'restore': {
+      if (action.sourceKey !== state.sourceKey || state.rows.some((r) => r.id === action.row.id)) return state;
+      // The label size may have changed since the row was removed.
+      const row = revalidate(action.row, opts);
+      const at = state.rows.findIndex((r) => r.raw.line > row.raw.line);
+      const rows = at === -1 ? [...state.rows, row] : [...state.rows.slice(0, at), row, ...state.rows.slice(at)];
+      const filter = state.filter === 'all' || state.filter === row.status ? state.filter : 'all';
+      return { ...state, rows, filter, selectedId: row.id };
     }
 
     case 'select':

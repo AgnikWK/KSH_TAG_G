@@ -10,6 +10,10 @@ interface Toast {
   tone: ToastTone;
   title: string;
   description?: string;
+  /** One button in the message, e.g. Undo. Pressing it also closes the message. */
+  action?: { label: string; onClick: () => void };
+  /** A new message replaces an older one of the same group, so quick repeats do not pile up. */
+  group?: string;
 }
 
 interface ToastApi {
@@ -35,7 +39,7 @@ export function Toaster({ children }: { children: ReactNode }) {
   const toast = useCallback(
     (t: Omit<Toast, 'id'>) => {
       const id = nextId.current++;
-      setToasts((ts) => [...ts.slice(-3), { ...t, id }]);
+      setToasts((ts) => [...ts.filter((o) => !t.group || o.group !== t.group).slice(-3), { ...t, id }]);
       setTimeout(() => dismiss(id), t.tone === 'error' ? 9000 : 6000);
     },
     [dismiss],
@@ -62,8 +66,20 @@ export function Toaster({ children }: { children: ReactNode }) {
             {ICONS[t.tone]}
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-slate-900">{t.title}</p>
-              {t.description && <p className="mt-0.5 text-sm text-slate-600">{t.description}</p>}
+              {t.description && <p className="mt-0.5 text-sm break-words text-slate-600">{t.description}</p>}
             </div>
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  t.action?.onClick();
+                  dismiss(t.id);
+                }}
+                className="-my-1 shrink-0 self-center rounded-md px-2.5 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-600"
+              >
+                {t.action.label}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => dismiss(t.id)}

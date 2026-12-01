@@ -8,3 +8,33 @@ next-env.d.ts
 # Generated Prisma client (npm run db:generate; runs on install and build)
 src/generated/
 !.env.example
+
+# Local AI-assistant skills and settings (installed per machine, not part of the app)
+/.agents/
+/.aider-desk/
+/.augment/
+/.autohand/
+/.bob/
+/.claude/skills/
+/.codeartsdoer/
+/.codebuddy/
+/.codemaker/
+/.codestudio/
+/.commandcode/
+/.continue/
+/.crush/
+/.devin/
+/.forge/
+/.goose/
+/.grok/
+/.hermes/
+/.iflow/
+/.inferencesh/
+/.kimchi/
+/.kiro/
+/.kode/
+/.mcpjam/
+/data/skills/
+/skills/
+/.mcp.json
+/skills-lock.json

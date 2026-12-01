@@ -148,7 +148,7 @@ export function RowsToolbar({
           {summary.errors} row{summary.errors === 1 ? ' has' : 's have'} errors and will not be printed.{' '}
           {sizeErrors === summary.errors
             ? 'Their codes are too long for a QR on this label size: choose a bigger label on the right.'
-            : 'Fix them in your file (the Row number shows where) and load it again.'}
+            : 'Fix them in your file (the Row number shows where) and load it again, or remove them here.'}
         </p>
       )}
     </div>

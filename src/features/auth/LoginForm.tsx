@@ -74,7 +74,7 @@ export function LoginForm({ next }: { next: string }) {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="h-11 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-[15px] text-slate-900 shadow-xs outline-none placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-              placeholder="e.g. kshtag"
+              placeholder="Your username"
             />
           </div>
 

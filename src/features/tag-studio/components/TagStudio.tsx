@@ -147,6 +147,7 @@ export function TagStudio() {
                   onSelect={studio.select}
                   onSelectRelative={studio.selectRelative}
                   onCopies={studio.setCopies}
+                  onRemove={studio.remove}
                 />
               </div>
             </>

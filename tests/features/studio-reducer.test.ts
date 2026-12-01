@@ -145,6 +145,66 @@ describe('studioReducer', () => {
   it('select ignores unknown ids; clear resets everything', () => {
     const s = run(sample());
     expect(studioReducer(s, { type: 'select', id: 'nope' })).toBe(s);
-    expect(studioReducer(s, { type: 'clear' })).toEqual(initialStudioState);
+    expect(studioReducer(s, { type: 'clear' })).toEqual({ ...initialStudioState, sourceKey: s.sourceKey + 1 });
+  });
+
+  describe('remove and undo', () => {
+    const mixed = () => run({ type: 'loaded', name: 'm.csv', content: { kind: 'csv', text: MIXED } });
+    const names = (s: StudioState) => s.rows.map((r) => r.raw.productName);
+
+    it('removes only that row and selects the next one (the one above at the end)', () => {
+      let s = mixed();
+      s = studioReducer(s, { type: 'remove', id: s.rows[0].id });
+      expect(names(s)).toEqual(['No code', 'Skipped', 'Good two']);
+      expect(selectedRow(s)?.raw.productName).toBe('No code');
+      s = studioReducer(s, { type: 'select', id: s.rows[2].id });
+      s = studioReducer(s, { type: 'remove', id: s.rows[2].id });
+      expect(selectedRow(s)?.raw.productName).toBe('Skipped');
+      expect(studioReducer(s, { type: 'remove', id: 'nope' })).toBe(s);
+    });
+
+    it('removing another row keeps the selection; row numbers stay those of the file', () => {
+      const s0 = mixed();
+      const s = studioReducer(s0, { type: 'remove', id: s0.rows[1].id });
+      expect(s.selectedId).toBe(s0.selectedId);
+      expect(s.rows.map((r) => r.raw.line)).toEqual([s0.rows[0], s0.rows[2], s0.rows[3]].map((r) => r.raw.line));
+    });
+
+    it('selects within the filter, and shows all rows when the filter becomes empty', () => {
+      const s0 = mixed();
+      const ready = studioReducer(s0, { type: 'setFilter', filter: 'ready' });
+      expect(selectedRow(studioReducer(ready, { type: 'remove', id: s0.rows[0].id }))?.raw.productName).toBe('Good two');
+      const errors = studioReducer(s0, { type: 'setFilter', filter: 'error' });
+      const s = studioReducer(errors, { type: 'remove', id: s0.rows[1].id });
+      expect(s.filter).toBe('all');
+      expect(selectedRow(s)?.raw.productName).toBe('Skipped');
+    });
+
+    it('undo puts rows back in file order, in any order, once, with their copies', () => {
+      let s0 = mixed();
+      s0 = studioReducer(s0, { type: 'setCopies', id: s0.rows[0].id, value: '7' });
+      const [a, b] = s0.rows;
+      const { sourceKey } = s0;
+      let s = [a, b].reduce((x, r) => studioReducer(x, { type: 'remove', id: r.id }), s0);
+      s = studioReducer(s, { type: 'restore', row: a, sourceKey });
+      s = studioReducer(s, { type: 'restore', row: b, sourceKey });
+      expect(names(s)).toEqual(names(s0));
+      expect(s.rows[0].copies).toBe(7);
+      expect(studioReducer(s, { type: 'restore', row: b, sourceKey })).toBe(s);
+    });
+
+    it('undo works after the last row was removed, but never into another list', () => {
+      let s0 = mixed();
+      s0 = s0.rows.slice(1).reduce((x, r) => studioReducer(x, { type: 'remove', id: r.id }), s0);
+      const row = s0.rows[0];
+      const empty = studioReducer(s0, { type: 'remove', id: row.id });
+      expect(empty).toMatchObject({ rows: [], selectedId: null, filter: 'all' });
+      const undo: StudioAction = { type: 'restore', row, sourceKey: s0.sourceKey };
+      expect(names(studioReducer(empty, undo))).toEqual(['Good one']);
+      const cleared = studioReducer(empty, { type: 'clear' });
+      expect(studioReducer(cleared, undo)).toBe(cleared);
+      const other = studioReducer(empty, sample());
+      expect(studioReducer(other, undo)).toBe(other);
+    });
   });
 });

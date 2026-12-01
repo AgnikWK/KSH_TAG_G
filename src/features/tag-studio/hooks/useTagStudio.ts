@@ -183,6 +183,22 @@ export function useTagStudio() {
   const select = useCallback((id: string) => dispatch({ type: 'select', id }), []);
   const selectRelative = useCallback((delta: number) => dispatch({ type: 'selectRelative', delta }), []);
   const setFilter = useCallback((filter: RowFilter) => dispatch({ type: 'setFilter', filter }), []);
+  const remove = useCallback(
+    (id: string) => {
+      const row = state.rows.find((r) => r.id === id);
+      if (!row) return;
+      const { sourceKey } = state;
+      dispatch({ type: 'remove', id });
+      toast({
+        tone: 'info',
+        group: 'row-removed',
+        title: 'Product removed',
+        description: [row.raw.productName, row.raw.scanIdentifier].filter(Boolean).join(' · ') || `Row ${row.raw.line}`,
+        action: { label: 'Undo', onClick: () => dispatch({ type: 'restore', row, sourceKey }) },
+      });
+    },
+    [state, toast],
+  );
   const clear = useCallback(() => dispatch({ type: 'clear' }), []);
 
   // ---- exports -----------------------------------------------------------------------------
@@ -263,6 +279,7 @@ export function useTagStudio() {
     select,
     selectRelative,
     setFilter,
+    remove,
     clear,
     exportFile,
   };
