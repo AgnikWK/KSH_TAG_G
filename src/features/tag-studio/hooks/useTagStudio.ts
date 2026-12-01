@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { assets } from '@/config/site';
 import {
   ERR,
@@ -19,7 +19,18 @@ import {
   toExpandedCsv,
   type DrawOp,
   type LabelSpec,
+  type TagData,
 } from '@/core/tags';
+import {
+  compileTemplate,
+  findBuiltin,
+  messages,
+  neededColumns,
+  publishIssues,
+  templateLayout,
+  type TemplateDoc,
+} from '@/core/templates';
+import { getDraft } from '@/features/templates/local-drafts';
 import { useToast } from '@/components/ui/Toaster';
 import { downloadFile, downloadUrl } from '@/lib/browser/download';
 import { readTagFile } from '@/lib/browser/read-tag-file';
@@ -35,6 +46,27 @@ function readStoredLabel(): LabelSpec | null {
   try {
     const text = window.localStorage.getItem(LABEL_STORAGE_KEY);
     return text ? parseLabel(JSON.parse(text)) : null;
+  } catch {
+    return null;
+  }
+}
+
+const TEMPLATE_STORAGE_KEY = 'ksh-tag-studio.upload-template.v1';
+
+function storeTemplateKey(key: string | null) {
+  try {
+    if (key) window.localStorage.setItem(TEMPLATE_STORAGE_KEY, key);
+    else window.localStorage.removeItem(TEMPLATE_STORAGE_KEY);
+  } catch {
+    // Not remembered.
+  }
+}
+
+function readTemplate(): { key: string; doc: TemplateDoc } | null {
+  try {
+    const key = window.localStorage.getItem(TEMPLATE_STORAGE_KEY);
+    const doc = key ? (findBuiltin(key)?.doc ?? getDraft(key)?.doc) : undefined;
+    return key && doc ? { key, doc } : null;
   } catch {
     return null;
   }
@@ -59,7 +91,19 @@ export function useTagStudio() {
   const rows = useMemo(() => visibleRows(state), [state]);
   const selected = selectedRow(state);
 
-  const geometry = useMemo(() => labelGeometry(state.label), [state.label]);
+  const { template } = state;
+  /** The label to print on: the template's own, or the one chosen for Classic. */
+  const label = template?.doc.label ?? state.label;
+  const geometry = useMemo(() => labelGeometry(label), [label]);
+  /** One tag as it will print. */
+  const layout = useMemo(() => {
+    if (!fonts) return null;
+    if (!template) return (tag: TagData) => layoutTag(tag, fonts.metrics, geometry);
+    return (tag: TagData) => {
+      const c = compileTemplate(template.doc, tag, template.ctx);
+      return { ops: c.ops, warnings: messages(c.issues, 'warning') };
+    };
+  }, [fonts, template, geometry]);
 
   // Restore the last label size once, after the first render (the static HTML uses the default).
   useEffect(() => {
@@ -71,6 +115,45 @@ export function useTagStudio() {
     dispatch({ type: 'setLabel', label });
     storeLabel(label);
   }, []);
+
+  const setTemplate = useCallback(
+    (choice: { key: string; doc: TemplateDoc } | null) => {
+      if (!fonts) return;
+      const ctx = { metrics: fonts.metrics, date: new Date() };
+      if (choice) {
+        const errors = messages(publishIssues(choice.doc, ctx), 'error');
+        if (errors.length > 0) {
+          toast({
+            tone: 'error',
+            title: `"${choice.doc.name}" is not ready to print`,
+            description: errors.slice(0, 2).join(' · '),
+          });
+          return;
+        }
+      }
+      dispatch({ type: 'setTemplate', template: choice ? { ...choice, ctx } : null });
+      storeTemplateKey(choice?.key ?? null);
+    },
+    [fonts, toast],
+  );
+
+  // Restore the last template once the fonts (needed to check rows) are there.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!fonts || restored.current) return;
+    restored.current = true;
+    const stored = readTemplate();
+    if (!stored) return;
+    const ctx = { metrics: fonts.metrics, date: new Date() };
+    if (messages(publishIssues(stored.doc, ctx), 'error').length > 0) return;
+    dispatch({ type: 'setTemplate', template: { ...stored, ctx } });
+  }, [fonts]);
+
+  /** Columns the template prints that the file does not have. */
+  const missingColumns = useMemo(
+    () => (template && state.rows.length > 0 ? neededColumns(template.doc).filter((c) => !state.extraColumns.includes(c)) : []),
+    [template, state.rows.length, state.extraColumns],
+  );
 
   /** Rows whose barcode does not fit the chosen label; `sizeOnly` = that is their only error. */
   const { tooLong, sizeErrors } = useMemo(() => {
@@ -87,18 +170,18 @@ export function useTagStudio() {
   /** Layout warnings per row (text too wide, characters the font cannot print). */
   const warnings = useMemo(() => {
     const map = new Map<string, string[]>();
-    if (!fonts) return map;
+    if (!layout) return map;
     for (const r of state.rows) {
       if (!r.tag) continue;
-      const w = layoutTag(r.tag, fonts.metrics, geometry).warnings;
+      const w = layout(r.tag).warnings;
       if (w.length) map.set(r.id, w);
     }
     return map;
-  }, [state.rows, fonts, geometry]);
+  }, [state.rows, layout]);
 
   const previewOps: DrawOp[] | null = useMemo(
-    () => (fonts && selected?.tag ? layoutTag(selected.tag, fonts.metrics, geometry).ops : null),
-    [fonts, selected, geometry],
+    () => (layout && selected?.tag ? layout(selected.tag).ops : null),
+    [layout, selected],
   );
 
   // ---- loading -----------------------------------------------------------------------------
@@ -223,10 +306,11 @@ export function useTagStudio() {
           fonts: fonts.fonts,
           metrics: fonts.metrics,
           title: `KSH tags – ${state.source?.name ?? ''}`,
-          label: state.label,
+          label,
+          ...(template ? { layout: templateLayout(template.doc, { ...template.ctx, date: now }) } : {}),
         });
         const fileKind = kind === 'print' ? 'print' : kind === 'test' ? 'TEST-1-each' : 'preview';
-        const sizeTag = isDefaultLabel(state.label) ? undefined : labelFileTag(state.label);
+        const sizeTag = isDefaultLabel(label) ? undefined : labelFileTag(label);
         downloadFile(bytes, pdfFileName(fileKind, now, tags.length, sizeTag), 'application/pdf');
         toast(
           kind === 'preview'
@@ -238,7 +322,7 @@ export function useTagStudio() {
             : {
                 tone: 'success',
                 title: `${kind === 'test' ? 'Test print' : 'Print'} PDF downloaded (${tags.length} pages)`,
-                description: `Print at Actual size / 100% on ${labelName(state.label)} labels.`,
+                description: `Print at Actual size / 100% on ${labelName(label)} labels.`,
               },
         );
       } catch (e) {
@@ -247,7 +331,7 @@ export function useTagStudio() {
         setBusy(null);
       }
     },
-    [state.rows, state.source, state.label, fonts, toast],
+    [state.rows, state.source, label, template, fonts, toast],
   );
 
   return {
@@ -259,6 +343,10 @@ export function useTagStudio() {
     warnings,
     previewOps,
     geometry,
+    label,
+    metrics: fonts?.metrics ?? null,
+    setTemplate,
+    missingColumns,
     tooLong,
     sizeErrors,
     setLabel,

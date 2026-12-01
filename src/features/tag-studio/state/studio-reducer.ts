@@ -3,6 +3,7 @@
  */
 import {
   DEFAULT_LABEL,
+  TEMPLATE_VALIDATION,
   parseTagCsv,
   parseTagTable,
   revalidate,
@@ -15,8 +16,16 @@ import {
   type RowStatus,
   type ValidatedRow,
 } from '@/core/tags';
+import { applyTemplate, type CompileContext, type TemplateDoc } from '@/core/templates';
 
 export type RowFilter = 'all' | RowStatus;
+
+export interface ActiveTemplate {
+  /** Built-in or draft id, to remember the choice. */
+  key: string;
+  doc: TemplateDoc;
+  ctx: CompileContext;
+}
 
 export interface StudioSource {
   name: string;
@@ -34,7 +43,11 @@ export interface StudioState {
   notice: string | null;
   selectedId: string | null;
   filter: RowFilter;
-  /** Label size + orientation. Kept when another file is loaded or the list is cleared. */
+  /** Extra columns of the file (custom templates can print them). */
+  extraColumns: string[];
+  /** The custom template in use; null = Classic. Kept like the label. */
+  template: ActiveTemplate | null;
+  /** Label size + orientation of Classic (a template has its own). Kept when another file is loaded or the list is cleared. */
   label: LabelSpec;
 }
 
@@ -57,6 +70,7 @@ export type StudioAction =
   | { type: 'selectRelative'; delta: number }
   | { type: 'setFilter'; filter: RowFilter }
   | { type: 'setLabel'; label: LabelSpec }
+  | { type: 'setTemplate'; template: ActiveTemplate | null }
   | { type: 'clear' };
 
 export const initialStudioState: StudioState = {
@@ -67,6 +81,8 @@ export const initialStudioState: StudioState = {
   notice: null,
   selectedId: null,
   filter: 'all',
+  extraColumns: [],
+  template: null,
   label: DEFAULT_LABEL,
 };
 
@@ -82,9 +98,27 @@ function firstSelectable(rows: ValidatedRow[]): string | null {
   return (rows.find((r) => r.status === 'ready') ?? rows[0])?.id ?? null;
 }
 
+/** How rows are checked: Classic needs its QR to fit the label, a template checks its own codes. */
+function checksFor(state: Pick<StudioState, 'label' | 'template'>) {
+  const t = state.template;
+  return t
+    ? { opts: TEMPLATE_VALIDATION, check: (r: ValidatedRow) => applyTemplate(r, t.doc, t.ctx) }
+    : { opts: validationFor(state.label), check: (r: ValidatedRow) => r };
+}
+
+function recheck(state: StudioState): StudioState {
+  const { opts, check } = checksFor(state);
+  return { ...state, rows: state.rows.map((r) => check(revalidate(r, opts))) };
+}
+
 export function studioReducer(state: StudioState, action: StudioAction): StudioState {
-  const fresh: StudioState = { ...initialStudioState, label: state.label, sourceKey: state.sourceKey + 1 };
-  const opts = validationFor(state.label);
+  const fresh: StudioState = {
+    ...initialStudioState,
+    label: state.label,
+    template: state.template,
+    sourceKey: state.sourceKey + 1,
+  };
+  const { opts, check } = checksFor(state);
   switch (action.type) {
     case 'loaded': {
       const parsed = action.content.kind === 'csv' ? parseTagCsv(action.content.text) : parseTagTable(action.content.rows);
@@ -92,7 +126,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       if (parsed.fileErrors.length > 0) {
         return { ...fresh, source, fileErrors: parsed.fileErrors, notice: action.notice ?? null };
       }
-      const rows = validateRows(parsed.rows, opts);
+      const rows = validateRows(parsed.rows, opts).map(check);
       if (rows.length === 0) {
         return {
           ...fresh,
@@ -104,6 +138,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ...fresh,
         source,
         rows,
+        extraColumns: parsed.extraColumns,
         notice: action.notice ?? null,
         selectedId: firstSelectable(rows),
       };
@@ -116,14 +151,14 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const value = sanitizeCopiesInput(action.value);
       return {
         ...state,
-        rows: state.rows.map((r) => (r.id === action.id ? withCopies(r, value, opts) : r)),
+        rows: state.rows.map((r) => (r.id === action.id ? check(withCopies(r, value, opts)) : r)),
       };
     }
 
     case 'setAllCopies': {
       const value = sanitizeCopiesInput(action.value);
       if (value === '') return state;
-      return { ...state, rows: state.rows.map((r) => withCopies(r, value, opts)) };
+      return { ...state, rows: state.rows.map((r) => check(withCopies(r, value, opts))) };
     }
 
     case 'remove': {
@@ -144,7 +179,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     case 'restore': {
       if (action.sourceKey !== state.sourceKey || state.rows.some((r) => r.id === action.row.id)) return state;
       // The label size may have changed since the row was removed.
-      const row = revalidate(action.row, opts);
+      const row = check(revalidate(action.row, opts));
       const at = state.rows.findIndex((r) => r.raw.line > row.raw.line);
       const rows = at === -1 ? [...state.rows, row] : [...state.rows.slice(0, at), row, ...state.rows.slice(at)];
       const filter = state.filter === 'all' || state.filter === row.status ? state.filter : 'all';
@@ -173,9 +208,11 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     case 'setLabel': {
       if (sameLabel(action.label, state.label)) return state;
       // Every row is checked again: a code can fit one label and be too long for another.
-      const next = validationFor(action.label);
-      return { ...state, label: action.label, rows: state.rows.map((r) => revalidate(r, next)) };
+      return recheck({ ...state, label: action.label });
     }
+
+    case 'setTemplate':
+      return recheck({ ...state, template: action.template });
 
     case 'clear':
       return fresh;

@@ -234,6 +234,7 @@ function pickDots(el: CodeElement, biggest: number, min: number): number | null 
   return el.dots >= min && el.dots <= biggest ? el.dots : null;
 }
 
+/** Long values are cut in messages. */ const short = (v: string) => (v.length > 32 ? `${v.slice(0, 30)}…` : v);
 function drawCode(el: CodeElement, f: Frame, value: string, issue: (l: Issue['level'], t: string) => void): Drawn {
   const name = el.symbology === 'qr' ? 'QR code' : 'Barcode';
   if (value === '') {
@@ -265,7 +266,7 @@ function drawCode(el: CodeElement, f: Frame, value: string, issue: (l: Issue['le
         'error',
         el.dots > 0 && el.dots < MIN_QR_DOTS
           ? `QR squares must be at least ${MIN_QR_DOTS} dots (${minText(MIN_QR_DOTS)})`
-          : `QR box is too small: "${value}" needs ${Math.ceil((n + 2 * QR_QUIET_MODULES) * Math.max(MIN_QR_DOTS, el.dots) * DOT_MM * 10) / 10} mm`,
+          : `QR box is too small: "${short(value)}" needs ${Math.ceil((n + 2 * QR_QUIET_MODULES) * Math.max(MIN_QR_DOTS, el.dots) * DOT_MM * 10) / 10} mm`,
       );
       return NOTHING;
     }
@@ -282,7 +283,7 @@ function drawCode(el: CodeElement, f: Frame, value: string, issue: (l: Issue['le
   try {
     enc = ean ? encodeEan13(value) : encodeCode128(value);
   } catch {
-    issue('error', ean ? `"${value}" is not an EAN-13 number (12 or 13 digits)` : 'The value cannot be a barcode');
+    issue('error', ean ? `"${short(value)}" is not an EAN-13 number (12 or 13 digits)` : 'The value cannot be a barcode');
     return NOTHING;
   }
   const min = ean ? MIN_EAN_DOTS : MIN_MODULE_DOTS;
@@ -294,7 +295,7 @@ function drawCode(el: CodeElement, f: Frame, value: string, issue: (l: Issue['le
       'error',
       el.dots > 0 && el.dots < min
         ? `Bars must be at least ${min} dots (${minText(min)})`
-        : `Barcode box is too narrow: "${value}" needs ${Math.ceil(total * Math.max(min, el.dots) * DOT_MM)} mm`,
+        : `Barcode box is too narrow: "${short(value)}" needs ${Math.ceil(total * Math.max(min, el.dots) * DOT_MM)} mm`,
     );
     return NOTHING;
   }

@@ -13,6 +13,8 @@ interface Props {
   position: { index: number; total: number } | null;
   fontsReady: boolean;
   geometry: TagGeometry;
+  /** A custom template is used (its codes have their own sizes). */
+  custom?: boolean;
   onPrev: () => void;
   onNext: () => void;
 }
@@ -34,7 +36,7 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 /** Tall previews are limited to this height (px) so the print buttons stay in view. */
 const MAX_PREVIEW_PX = 380;
 
-export function PreviewPanel({ row, ops, warnings, position, fontsReady, geometry, onPrev, onNext }: Props) {
+export function PreviewPanel({ row, ops, warnings, position, fontsReady, geometry, custom = false, onPrev, onNext }: Props) {
   const { w, h } = geometry;
   // Landscape tags use the full panel width; tall tags are narrowed so they are at most MAX_PREVIEW_PX high.
   const frameStyle = h > w ? { maxWidth: `${Math.round((MAX_PREVIEW_PX * w) / h)}px` } : undefined;
@@ -108,8 +110,12 @@ export function PreviewPanel({ row, ops, warnings, position, fontsReady, geometr
                 <dd className="text-slate-800">
                   {row.tag.layout === 'old' ? 'Old Wishkaro style (colour + size)' : 'New KSH Surplus'}
                 </dd>
-                <dt className="text-slate-500">{geometry.symbology === 'qr' ? 'QR' : 'Bars'}</dt>
-                <dd className="text-slate-800">{barcodeInfo(row, geometry)}</dd>
+                {!custom && (
+                  <>
+                    <dt className="text-slate-500">{geometry.symbology === 'qr' ? 'QR' : 'Bars'}</dt>
+                    <dd className="text-slate-800">{barcodeInfo(row, geometry)}</dd>
+                  </>
+                )}
               </>
             )}
             <dt className="text-slate-500">Copies</dt>

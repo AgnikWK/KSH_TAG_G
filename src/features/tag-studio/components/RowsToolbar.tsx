@@ -13,6 +13,8 @@ interface Props {
   summary: Summary;
   /** Error rows whose only problem is a barcode too long for the chosen label size. */
   sizeErrors: number;
+  /** A custom template is used: some errors may come from the template, not the file. */
+  template: boolean;
   counts: Record<RowFilter, number>;
   filter: RowFilter;
   onFilter: (f: RowFilter) => void;
@@ -33,6 +35,7 @@ export function RowsToolbar({
   notice,
   summary,
   sizeErrors,
+  template,
   counts,
   filter,
   onFilter,
@@ -149,6 +152,7 @@ export function RowsToolbar({
           {sizeErrors === summary.errors
             ? 'Their codes are too long for a QR on this label size: choose a bigger label on the right.'
             : 'Fix them in your file (the Row number shows where) and load it again, or remove them here.'}
+          {template && ' An error about a code or a missing column comes from the template: choose another on the right.'}
         </p>
       )}
     </div>

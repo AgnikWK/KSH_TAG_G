@@ -14,6 +14,7 @@ import { PreviewPanel } from './PreviewPanel';
 import { PrintGuide } from './PrintGuide';
 import { RowsTable } from './RowsTable';
 import { RowsToolbar } from './RowsToolbar';
+import { TemplatePicker } from './TemplatePicker';
 
 /**
  * The Tag Studio screen: navbar on top; below it the rows (left) and the preview + print
@@ -131,6 +132,7 @@ export function TagStudio() {
                 notice={state.notice}
                 summary={summary}
                 sizeErrors={studio.sizeErrors}
+                template={state.template !== null}
                 counts={studio.counts}
                 filter={state.filter}
                 onFilter={studio.setFilter}
@@ -175,7 +177,16 @@ export function TagStudio() {
           className="border-t border-slate-200 bg-slate-100/60 lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l"
         >
           <div className="space-y-4 p-4 sm:p-5">
-            <LabelPicker label={state.label} geometry={studio.geometry} tooLong={studio.tooLong} onChange={studio.setLabel} />
+            <TemplatePicker
+              active={state.template}
+              metrics={studio.metrics}
+              missingColumns={studio.missingColumns}
+              fileColumns={hasRows ? state.extraColumns : null}
+              onChange={studio.setTemplate}
+            />
+            {!state.template && (
+              <LabelPicker label={state.label} geometry={studio.geometry} tooLong={studio.tooLong} onChange={studio.setLabel} />
+            )}
             <PreviewPanel
               row={selected}
               ops={studio.previewOps}
@@ -183,18 +194,19 @@ export function TagStudio() {
               position={position}
               fontsReady={studio.fontsReady}
               geometry={studio.geometry}
+              custom={state.template !== null}
               onPrev={() => studio.selectRelative(-1)}
               onNext={() => studio.selectRelative(1)}
             />
             <ActionsPanel
               summary={summary}
-              labelText={labelName(state.label)}
+              labelText={labelName(studio.label)}
               designText={`${studio.geometry.w} × ${studio.geometry.h}`}
               fontsReady={studio.fontsReady}
               busy={studio.busy}
               onExport={studio.exportFile}
             />
-            <PrintGuide label={state.label} />
+            <PrintGuide label={studio.label} />
           </div>
         </aside>
       </div>
