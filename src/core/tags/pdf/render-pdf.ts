@@ -15,6 +15,7 @@ import fontkit from '@pdf-lib/fontkit';
 import {
   PDFDocument,
   type PDFFont,
+  type PDFImage,
   type PDFOperator,
   type PDFRef,
   beginText,
@@ -38,7 +39,7 @@ import {
 } from 'pdf-lib';
 import { createFontMetrics, type FontBytes, type FontMetrics } from '../layout/font-metrics';
 import { DEFAULT_LABEL, labelGeometry, type LabelSpec } from '../label/label';
-import { layoutTag, type DrawOp, type FontId } from '../layout/tag-layout';
+import { layoutTag, quarterTurn, type DrawOp, type FontId, type TagLayout } from '../layout/tag-layout';
 import type { TagData } from '../types';
 
 export type PdfMode = 'print' | 'preview';
@@ -62,13 +63,15 @@ export interface RenderOptions {
   label?: LabelSpec;
   /** Date printed as "Mfd" on QR tags (default: now). Phase 2 re-downloads pass the job date. */
   date?: Date;
+  /** Lay out one tag (custom templates; `label` must be the template's label). Default: the Classic tag. */
+  layout?: (tag: TagData) => TagLayout;
 }
 
 /** Font resource names used inside every tag XObject. */
 const FONT_RES: Record<FontId, string> = { R: 'F1', B: 'F2' };
 
 /** Turn layout instructions into PDF content operators (design space, points). */
-function opsToPdf(ops: DrawOp[], fonts: Record<FontId, PDFFont>): PDFOperator[] {
+function opsToPdf(ops: DrawOp[], fonts: Record<FontId, PDFFont>, images: Map<string, string>): PDFOperator[] {
   const out: PDFOperator[] = [];
   for (const op of ops) {
     if (op.kind === 'text') {
@@ -99,6 +102,23 @@ function opsToPdf(ops: DrawOp[], fonts: Record<FontId, PDFFont>): PDFOperator[] 
         );
       }
       out.push(fill());
+    } else if (op.kind === 'rect') {
+      out.push(setFillingGrayscaleColor(op.gray), rectangle(mm(op.x), mm(op.y), mm(op.w), mm(op.h)), fill());
+    } else if (op.kind === 'image') {
+      out.push(
+        pushGraphicsState(),
+        concatTransformationMatrix(mm(op.w), 0, 0, mm(op.h), mm(op.x), mm(op.y)),
+        drawObject(images.get(op.src)!),
+        popGraphicsState(),
+      );
+    } else if (op.kind === 'group') {
+      const { c, s } = quarterTurn(op.rotation);
+      out.push(
+        pushGraphicsState(),
+        concatTransformationMatrix(c, -s, s, c, mm(op.x), mm(op.y)),
+        ...opsToPdf(op.ops, fonts, images),
+        popGraphicsState(),
+      );
     } else {
       // All bars as one filled path, each bar a whole number of printer dots wide.
       out.push(setFillingGrayscaleColor(0));
@@ -108,6 +128,9 @@ function opsToPdf(ops: DrawOp[], fonts: Record<FontId, PDFFont>): PDFOperator[] 
   }
   return out;
 }
+
+const imageSources = (ops: DrawOp[]): string[] =>
+  ops.flatMap((op) => (op.kind === 'image' ? [op.src] : op.kind === 'group' ? imageSources(op.ops) : []));
 
 export async function renderTagsPdf(tags: TagData[], opts: RenderOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -123,16 +146,32 @@ export async function renderTagsPdf(tags: TagData[], opts: RenderOptions): Promi
   doc.setCreator('KSH Tag Studio');
   doc.setProducer('KSH Tag Studio (pdf-lib)');
 
-  const resources = doc.context.obj({ Font: { [FONT_RES.R]: fonts.R.ref, [FONT_RES.B]: fonts.B.ref } });
   const label = opts.label ?? DEFAULT_LABEL;
   const geometry = labelGeometry(label);
   const bbox = [0, 0, mm(geometry.w), mm(geometry.h)];
+  const layout = opts.layout ?? ((tag: TagData) => layoutTag(tag, metrics, geometry, opts.date));
+  const layouts = new Map<TagData, DrawOp[]>();
+  for (const tag of tags) if (!layouts.has(tag)) layouts.set(tag, layout(tag).ops);
+
+  // Each logo is embedded once, whatever the number of tags that show it.
+  const imageNames = new Map<string, string>();
+  const embedded: Array<[string, PDFImage]> = [];
+  for (const src of new Set([...layouts.values()].flatMap(imageSources))) {
+    const name = `Im${embedded.length + 1}`;
+    imageNames.set(src, name);
+    embedded.push([name, await doc.embedPng(src)]);
+  }
+  const resources = doc.context.obj({
+    Font: { [FONT_RES.R]: fonts.R.ref, [FONT_RES.B]: fonts.B.ref },
+    ...(embedded.length > 0 ? { XObject: Object.fromEntries(embedded.map(([n, im]) => [n, im.ref])) } : {}),
+  });
+
   // Identical tags (same object, e.g. copies of one row) share one XObject.
   const xobjects = new Map<TagData, PDFRef>();
   const xobjectFor = (tag: TagData): PDFRef => {
     let ref = xobjects.get(tag);
     if (!ref) {
-      const stream = doc.context.formXObject(opsToPdf(layoutTag(tag, metrics, geometry, opts.date).ops, fonts), {
+      const stream = doc.context.formXObject(opsToPdf(layouts.get(tag)!, fonts, imageNames), {
         BBox: bbox,
         Resources: resources,
       });

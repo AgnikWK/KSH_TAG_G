@@ -24,7 +24,7 @@
 import { QR_QUIET_MODULES } from '../barcode/qr';
 import type { TagGeometry } from '../label/label';
 import type { TagData } from '../types';
-import { PT_MM, formatMrp, formatRupees, qrOp, type DrawOp, type FontId, type TagLayout } from './draw-ops';
+import { MONTHS, PT_MM, formatMrp, formatRupees, qrOp, type DrawOp, type FontId, type TagLayout } from './draw-ops';
 import type { FontMetrics } from './font-metrics';
 import { missingCharsWarning } from './fitted-layout';
 
@@ -32,8 +32,6 @@ export const STORE_NAME = 'KIDS SURPLUS HUB';
 /** Legal lines from the old Wishkaro label, printed at the bottom of the small QR tag. */
 export const QR_TAG_MFG = 'Mfg/Mkt: K.L. Pvt. Ltd. Bengaluru-67';
 export const QR_TAG_ORIGIN = 'Country of Origin: INDIA';
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "Mfd: Nov-26": the month (and 2-digit year) the tag is made, in the computer's local time. */
 export function mfdText(date: Date): string {

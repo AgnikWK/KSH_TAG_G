@@ -26,26 +26,31 @@ export function createFontMetrics(fonts: FontBytes): FontMetrics {
     R: fontkit.create(fonts.regular),
     B: fontkit.create(fonts.bold),
   } as const;
-  const widthCache = new Map<string, number>();
+  const widthCache = { R: new Map<string, number>(), B: new Map<string, number>() };
 
   const measure: Measure = (text, font, sizePt) => {
-    const key = `${font}|${text}`;
-    let units = widthCache.get(key);
+    const cache = widthCache[font];
+    let units = cache.get(text);
     if (units === undefined) {
       const face = faces[font];
       const run = face.layout(text);
       units = run.glyphs.reduce((sum, g) => sum + g.advanceWidth, 0) / face.unitsPerEm;
-      widthCache.set(key, units);
+      cache.set(text, units);
     }
     return units * sizePt;
   };
 
+  const glyphCache = { R: new Map<number, boolean>(), B: new Map<number, boolean>() };
   const unsupportedChars = (text: string, font: FontId): string[] => {
     const face = faces[font];
+    const known = glyphCache[font];
     const missing = new Set<string>();
     for (const ch of text) {
       const cp = ch.codePointAt(0)!;
-      if (cp >= 0x20 && !face.hasGlyphForCodePoint(cp)) missing.add(ch);
+      if (cp < 0x20) continue;
+      let ok = known.get(cp);
+      if (ok === undefined) known.set(cp, (ok = face.hasGlyphForCodePoint(cp)));
+      if (!ok) missing.add(ch);
     }
     return [...missing];
   };

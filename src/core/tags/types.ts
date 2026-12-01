@@ -21,6 +21,8 @@ export interface RawRow {
   size: string;
   mrp: string;
   ourPrice: string;
+  /** Columns of the file that are not KSH fields (header → value), for custom templates. Absent when there are none. */
+  extra?: Record<string, string>;
   /** Raw Copies text. `null` when the file has no Copies column (one row = one label). */
   copies: string | null;
 }
@@ -42,6 +44,8 @@ export interface TagData {
   skuLine: string;
   /** Narrow-bar width in printer dots (7…3) for a line barcode, or the QR square size in dots on small tags. */
   barcodeDots: number;
+  /** See RawRow.extra. */
+  extra?: Record<string, string>;
 }
 
 export interface ValidatedRow {

@@ -4,7 +4,7 @@
  * Font sizes and line widths are in points.
  */
 import { DOT_MM, encodeCode128 } from '../barcode/code128';
-import { encodeQr } from '../barcode/qr';
+import { encodeQr, type QrLevel } from '../barcode/qr';
 
 export const PT_MM = 25.4 / 72;
 
@@ -69,7 +69,47 @@ export interface MatrixOp {
   value: string;
 }
 
-export type DrawOp = TextOp | LineOp | BarsOp | MatrixOp;
+/** A filled rectangle (custom templates). */
+export interface RectOp {
+  kind: 'rect';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 0 = black, 1 = white. */
+  gray: number;
+}
+
+/** An embedded black-and-white PNG (custom templates). */
+export interface ImageOp {
+  kind: 'image';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** data:image/png;base64,… */
+  src: string;
+}
+
+/** Ops in their own coordinates, turned clockwise around their origin, which lands on (x, y). */
+export interface GroupOp {
+  kind: 'group';
+  x: number;
+  y: number;
+  rotation: 90 | 180 | 270;
+  ops: DrawOp[];
+}
+
+export type DrawOp = TextOp | LineOp | BarsOp | MatrixOp | RectOp | ImageOp | GroupOp;
+
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+/** Clockwise quarter turn in y-up coordinates: (u, v) → (x + c·u + s·v, y − s·u + c·v). */
+export function quarterTurn(rotation: 0 | 90 | 180 | 270): { c: number; s: number } {
+  return { 0: { c: 1, s: 0 }, 90: { c: 0, s: 1 }, 180: { c: -1, s: 0 }, 270: { c: 0, s: -1 } }[rotation];
+}
+
+export const snapToDot = (v: number) => Math.round(v / DOT_MM) * DOT_MM;
 
 export interface TagLayout {
   ops: DrawOp[];
@@ -110,8 +150,8 @@ export function barcodeOp(value: string, dots: number, centreX: number, y: numbe
 }
 
 /** QR code for `value` with its bottom-left corner at (x, y), snapped to printer dots. */
-export function qrOp(value: string, dots: number, x: number, y: number): MatrixOp {
-  const m = encodeQr(value);
+export function qrOp(value: string, dots: number, x: number, y: number, level: QrLevel = 'M'): MatrixOp {
+  const m = encodeQr(value, level);
   const moduleMm = dots * DOT_MM;
   const runs: Array<[number, number, number]> = [];
   for (let row = 0; row < m.n; row++) {
@@ -126,6 +166,5 @@ export function qrOp(value: string, dots: number, x: number, y: number): MatrixO
       col = end;
     }
   }
-  const snap = (v: number) => Math.round(v / DOT_MM) * DOT_MM;
-  return { kind: 'matrix', x: snap(x), y: snap(y), module: moduleMm, dots, n: m.n, size: m.n * moduleMm, runs, value };
+  return { kind: 'matrix', x: snapToDot(x), y: snapToDot(y), module: moduleMm, dots, n: m.n, size: m.n * moduleMm, runs, value };
 }

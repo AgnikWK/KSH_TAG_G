@@ -22,17 +22,21 @@ export interface QrMatrix {
   dark: boolean[];
 }
 
+/** Error correction: L 7%, M 15%, Q 25%, H 30%. */
+export type QrLevel = 'L' | 'M' | 'Q' | 'H';
+
 const cache = new Map<string, QrMatrix>();
 
-/** Encode a value as a QR code (bwip-js, error correction M). Throws if it cannot be encoded. */
-export function encodeQr(value: string): QrMatrix {
-  const hit = cache.get(value);
+/** Encode a value as a QR code (bwip-js, error correction M unless given). Throws if it cannot be encoded. */
+export function encodeQr(value: string, level: QrLevel = 'M'): QrMatrix {
+  const key = `${level}${value}`;
+  const hit = cache.get(key);
   if (hit) return hit;
-  const raw = bwipjs.raw('qrcode', value, 'eclevel=M') as Array<{ pixs?: number[]; pixx?: number }>;
+  const raw = bwipjs.raw('qrcode', value, `eclevel=${level}`) as Array<{ pixs?: number[]; pixx?: number }>;
   const { pixs, pixx } = raw[0] ?? {};
   if (!pixs || !pixx) throw new Error('QR code could not be encoded');
   const m = { n: pixx, dark: pixs.map((v) => v === 1) };
-  cache.set(value, m);
+  cache.set(key, m);
   return m;
 }
 

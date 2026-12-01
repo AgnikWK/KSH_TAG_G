@@ -84,8 +84,11 @@ export interface ValidateOptions {
   barcodeRoomMm?: number;
   /** Shown in the "too long" error when the label is not the standard one, e.g. "51 × 32 mm". */
   labelName?: string;
-  /** Tags print a QR code: the code must fit `qrRoomMm`. (`code128` = the old line barcode, kept for its tests.) */
-  symbology?: 'code128' | 'qr';
+  /**
+   * Tags print a QR code: the code must fit `qrRoomMm`. `code128` = the old line barcode, kept for its tests.
+   * `template` = a custom template checks its own codes (templates/compile.ts).
+   */
+  symbology?: 'code128' | 'qr' | 'template';
   qrRoomMm?: number;
   qrTargetMm?: number;
   qrMaxDots?: number;
@@ -107,6 +110,9 @@ export function defaultValidation(): ValidateOptions {
   return (defaultOpts ??= validationFor(DEFAULT_LABEL));
 }
 
+/** Data checks only (code, name, prices, copies), for custom templates. */
+export const TEMPLATE_VALIDATION: ValidateOptions = { symbology: 'template' };
+
 /** The old Code 128 line-barcode check (75 × 125 docs/03 tag). Kept for the barcode library tests. */
 export const CODE128_VALIDATION: ValidateOptions = { symbology: 'code128' };
 
@@ -122,6 +128,8 @@ export function validateRow(raw: RawRow, id?: string, opts: ValidateOptions = de
     errors.push(ERR.missingBarcode);
   } else if (!isPrintableAscii(code)) {
     errors.push(ERR.invalidBarcode);
+  } else if (opts.symbology === 'template') {
+    barcodeDots = 0;
   } else {
     try {
       if (opts.symbology === 'qr') {
@@ -178,6 +186,7 @@ export function validateRow(raw: RawRow, id?: string, opts: ValidateOptions = de
     youSave: Math.max(0, roundRupees(mrp - ourPrice)),
     skuLine: buildSkuLine(code, layout, color, size),
     barcodeDots,
+    ...(raw.extra ? { extra: raw.extra } : {}),
   };
 
   return {
