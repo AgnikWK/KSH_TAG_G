@@ -11,3 +11,4 @@ src/generated
 supabase
 .claude
 .mcp.json
+tests/**/__snapshots__
