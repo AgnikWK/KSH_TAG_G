@@ -5,3 +5,4 @@ export * from './tokens';
 export * from './compile';
 export * from './checks';
 export * from './builtins';
+export * from './geometry';

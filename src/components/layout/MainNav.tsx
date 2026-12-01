@@ -2,7 +2,18 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, History, LogIn, LogOut, ScanBarcode, ShieldCheck, Upload, UserRound, Users } from 'lucide-react';
+import {
+  ChevronDown,
+  History,
+  LayoutTemplate,
+  LogIn,
+  LogOut,
+  ScanBarcode,
+  ShieldCheck,
+  Upload,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
 
 export interface NavUser {
@@ -22,6 +33,7 @@ interface Tab {
 const TABS: Tab[] = [
   { href: '/', label: 'Search & print', icon: ScanBarcode },
   { href: '/upload', label: 'Upload CSV', icon: Upload },
+  { href: '/templates', label: 'Templates', icon: LayoutTemplate },
   { href: '/history', label: 'History', icon: History, need: 'user' },
   { href: '/admin/users', label: 'Users', icon: Users, need: 'admin' },
 ];

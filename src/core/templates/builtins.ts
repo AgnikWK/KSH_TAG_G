@@ -116,7 +116,7 @@ export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
     text('Our price', '{{ourPrice}}', 60, 8, 36, 9.8, 26, { bold: true, align: 'right', minSizePt: 16 }),
     text('MRP', 'MRP {{mrp}} (Incl. of all taxes)', 60, 18.4, 36, 3.2, 7.5, { align: 'right' }),
     { type: 'code', name: 'Barcode', symbology: 'code128', x: 2, y: 23.2, w: 96, h: 14 },
-    text('Code text', '{{scanIdentifier}}', 4, 38, 92, 3.6, 9, { bold: true, align: 'center' }),
+    text('Code text', '{{scanIdentifier}}', 4, 38.6, 92, 3.6, 9, { bold: true, align: 'center' }),
     text('Legal line', LEGAL, 4, 44, 92, 2.6, 6.5, { align: 'center' }),
   ]),
 ];
